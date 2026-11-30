@@ -10,6 +10,12 @@ import type { Token } from '@/types/token'
 import { JUNO_V3_STAKER_ABI } from '@/lib/abis/juno-v3-staker'
 import { getJunoStaker } from '@/lib/earn-programs'
 import { findTokenByAddress } from '@/lib/tokens'
+import {
+    continueScan,
+    parseScan,
+    serializeScan,
+    type JunoScan,
+} from '@/services/mining/juno-log-scan'
 import { computeIncentiveId } from '@/services/mining/staking'
 import { isIncentiveActive, isIncentiveEnded } from '@/services/mining/incentives'
 import { useV3Pools } from '@/hooks/useV3Pools'
@@ -19,11 +25,25 @@ const INCENTIVE_CREATED = parseAbiItem(
     'event IncentiveCreated(address indexed rewardToken, address indexed pool, uint256 startTime, uint256 endTime, address refundee, uint256 reward)'
 )
 
-// ponytail: fixed-size log scan from the deploy block. Fine while the staker is young; move the
-// list into the ponder indexer once the range costs more than a handful of requests.
-// The kub testnet RPC rejects getLogs ranges of 50k blocks ("exceeded max allowed range"); 10k works.
-const LOG_CHUNK = 10_000n
-const LOG_PARALLEL = 8
+// ponytail: log scan from the deploy block, remembered per browser so only the first visit pays for
+// the history. Move the list into the ponder indexer to make the first visit fast too.
+const scanKey = (chainId: number, staker: Address) => `juno-incentives-${chainId}-${staker}`
+
+function loadScan(key: string): JunoScan | null {
+    try {
+        return parseScan(localStorage.getItem(key))
+    } catch {
+        return null
+    }
+}
+
+function saveScan(key: string, scan: JunoScan) {
+    try {
+        localStorage.setItem(key, serializeScan(scan))
+    } catch {
+        // Storage is full or blocked; the next visit rescans.
+    }
+}
 
 /** The Juno staker is not indexed, so its incentive list is rebuilt from IncentiveCreated logs. */
 export function useJunoIncentives(enabled = true): {
@@ -44,36 +64,35 @@ export function useJunoIncentives(enabled = true): {
         queryKey: ['juno-incentives', chainId, deployment?.address],
         queryFn: async () => {
             if (!client || !deployment) return []
-            const latest = await client.getBlockNumber()
-            const ranges: { from: bigint; to: bigint }[] = []
-            for (let from = deployment.deployBlock; from <= latest; from += LOG_CHUNK) {
-                const to = from + LOG_CHUNK - 1n
-                ranges.push({ from, to: to < latest ? to : latest })
-            }
-            const logs = []
-            for (let i = 0; i < ranges.length; i += LOG_PARALLEL) {
-                const batch = await Promise.all(
-                    ranges.slice(i, i + LOG_PARALLEL).map(({ from, to }) =>
-                        client.getLogs({
-                            address: deployment.address,
-                            event: INCENTIVE_CREATED,
-                            fromBlock: from,
-                            toBlock: to,
-                        })
-                    )
-                )
-                logs.push(...batch.flat())
-            }
-            return logs.map((log) => {
-                const key = {
-                    rewardToken: log.args.rewardToken as Address,
-                    pool: log.args.pool as Address,
-                    startTime: Number(log.args.startTime),
-                    endTime: Number(log.args.endTime),
-                    refundee: log.args.refundee as Address,
-                }
-                return { key, incentiveId: computeIncentiveId(key), reward: log.args.reward ?? 0n }
-            })
+            const key = scanKey(chainId, deployment.address)
+            const scan = await continueScan(
+                loadScan(key),
+                { deployBlock: deployment.deployBlock, latest: await client.getBlockNumber() },
+                async (fromBlock, toBlock) => {
+                    const logs = await client.getLogs({
+                        address: deployment.address,
+                        event: INCENTIVE_CREATED,
+                        fromBlock,
+                        toBlock,
+                    })
+                    return logs.map((log) => {
+                        const key = {
+                            rewardToken: log.args.rewardToken as Address,
+                            pool: log.args.pool as Address,
+                            startTime: Number(log.args.startTime),
+                            endTime: Number(log.args.endTime),
+                            refundee: log.args.refundee as Address,
+                        }
+                        return {
+                            key,
+                            incentiveId: computeIncentiveId(key),
+                            reward: log.args.reward ?? 0n,
+                        }
+                    })
+                },
+                (progress) => saveScan(key, progress)
+            )
+            return scan.rows
         },
         enabled: isEnabled,
         staleTime: 60_000,
