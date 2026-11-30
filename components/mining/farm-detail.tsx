@@ -1,15 +1,15 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import Link from 'next/link'
 import { useAccount, useChainId } from 'wagmi'
-import { ArrowLeft, Droplets, Share2 } from 'lucide-react'
+import { Droplets, Share2 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { EmptyState } from '@/components/ui/empty-state'
 import { TokenIconPair } from '@/components/ui/token-icon'
 import { ConnectModal } from '@/components/web3/connect-modal'
+import { ProgramBackLink } from '@/components/earn/program-list'
 import { AddressRow } from '@/components/earn/staking-pools'
 import { AddLiquidityDialog } from '@/components/positions/add-liquidity-dialog'
 import { FarmStatusBadge, ProgramMark } from './farm-status-badge'
@@ -17,7 +17,7 @@ import { StakeDialog } from './stake-dialog'
 import { UnstakeDialog } from './unstake-dialog'
 import { useIncentives } from '@/hooks/useIncentives'
 import { useIncentiveRewardValues } from '@/hooks/useIncentiveRewardValues'
-import { useFarmStats } from '@/hooks/useFarmStats'
+import { aprNote, useFarmStats } from '@/hooks/useFarmStats'
 import { useFarmStakes, toStakedPosition } from '@/hooks/useFarmStakes'
 import { useStakerDeposits } from '@/hooks/useStakerDeposits'
 import { usePendingRewardsMultiple } from '@/hooks/useRewards'
@@ -29,6 +29,7 @@ import { formatBalance, formatTokenAmount, getDisplayToken } from '@/lib/tokens'
 import { toastSuccess } from '@/lib/toast'
 import { formatAddress } from '@/lib/utils'
 import { getChainMetadata } from '@/lib/wagmi'
+import { farmGroupKey } from '@/services/earn/program-groups'
 import { getFarmStatusAt } from '@/services/mining/farm-list'
 import { incentiveToPoolData } from '@/services/mining/incentives'
 import type { StakedPosition } from '@/types/earn'
@@ -172,7 +173,7 @@ export function FarmDetail({ incentiveId }: { incentiveId: string }) {
                 <Tile
                     label="APR"
                     value={formatAprPercent(stats?.aprPercent ?? null)}
-                    sub={incentive.numberOfStakes === 0 ? 'no stakers yet' : undefined}
+                    sub={aprNote(stats)}
                 />
                 <Tile
                     label="Staked TVL"
@@ -347,14 +348,20 @@ export function FarmDetail({ incentiveId }: { incentiveId: string }) {
     )
 }
 
-export function FarmBackLink() {
+/** Returns to the page of the pair this farm rewards. */
+export function FarmBackLink({ incentiveId }: { incentiveId: string }) {
+    const { incentives } = useIncentives()
+    const incentive = incentives.find(
+        (i) => i.incentiveId.toLowerCase() === incentiveId.toLowerCase()
+    )
     return (
-        <Link
-            href="/earn?tab=lp-farming"
-            className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
-        >
-            <ArrowLeft className="h-4 w-4" />
-            All farms
-        </Link>
+        <ProgramBackLink
+            href={`/earn?tab=lp-farming${incentive ? `&asset=${farmGroupKey(incentive)}` : ''}`}
+            label={
+                incentive
+                    ? `${getDisplayToken(incentive.poolToken0).symbol} / ${getDisplayToken(incentive.poolToken1).symbol} farms`
+                    : 'All pairs'
+            }
+        />
     )
 }

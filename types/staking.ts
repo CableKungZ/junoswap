@@ -50,4 +50,4 @@ export interface StakingPool {
 
 export type StakingPoolStatus = 'pending' | 'active' | 'ended' | 'closed'
 
-export type StakingPoolFilter = 'all' | 'active' | 'my-stakes'
+export type StakingPoolFilter = 'available' | 'all'

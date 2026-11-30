@@ -1,11 +1,10 @@
 'use client'
 
 import { getStakerAddress, type EarnProgram } from '@/lib/earn-programs'
-import { useMemo, useRef } from 'react'
+import { useMemo } from 'react'
 import { useReadContract, useReadContracts, useChainId } from 'wagmi'
 import type { IncentiveKey, StakedPosition } from '@/types/earn'
 import { UNISWAP_V3_STAKER_ABI } from '@/lib/abis/uniswap-v3-staker'
-import { calculateRewardRate } from '@/services/mining/create-incentive'
 export function usePendingRewards(
     incentiveKey: IncentiveKey | null,
     tokenId: bigint | undefined,
@@ -50,16 +49,9 @@ export function usePendingRewards(
     }
 }
 
-/**
- * Rewards accrue continuously on-chain at a rate that depends on the position's live share of the
- * pool's in-range liquidity (not just other stakers), so there's no fixed "daily rate" to read.
- * Instead this tracks a reward/timestamp baseline per position and derives the rate from how much
- * accrued between polls, extrapolated to a day.
- */
 /** Reward reads follow each position's own staker, so a merged list settles in one batch. */
 export function usePendingRewardsMultiple(stakedPositions: StakedPosition[]): {
     rewards: Map<string, bigint> // Map of tokenId-incentiveId to reward
-    dailyRates: Map<string, number> // Map of tokenId-incentiveId to estimated SHK/day
     isLoading: boolean
     refetch: () => void
 } {
@@ -96,38 +88,17 @@ export function usePendingRewardsMultiple(stakedPositions: StakedPosition[]): {
             staleTime: 10_000,
         },
     })
-    const baselinesRef = useRef(new Map<string, { reward: bigint; timestampMs: number }>())
-
-    const { rewards, dailyRates } = useMemo(() => {
-        const rewardMap = new Map<string, bigint>()
-        const rateMap = new Map<string, number>()
-        if (!data) return { rewards: rewardMap, dailyRates: rateMap }
-        const now = Date.now()
+    const rewards = useMemo(() => {
+        const map = new Map<string, bigint>()
         stakedPositions.forEach((sp, index) => {
-            const result = data[index]?.result as [bigint, bigint] | undefined
-            const reward = result?.[0] ?? 0n
-            const key = `${sp.tokenId.toString()}-${sp.incentiveId}`
-            rewardMap.set(key, reward)
-
-            const baseline = baselinesRef.current.get(key)
-            if (!baseline) {
-                baselinesRef.current.set(key, { reward, timestampMs: now })
-                return
-            }
-            const elapsedSeconds = (now - baseline.timestampMs) / 1000
-            const rate = calculateRewardRate(
-                reward - baseline.reward,
-                sp.incentive.rewardTokenInfo.decimals,
-                elapsedSeconds
-            ).perDay
-            if (rate > 0) rateMap.set(key, rate)
+            const result = data?.[index]?.result as [bigint, bigint] | undefined
+            map.set(`${sp.tokenId.toString()}-${sp.incentiveId}`, result?.[0] ?? 0n)
         })
-        return { rewards: rewardMap, dailyRates: rateMap }
+        return map
     }, [data, stakedPositions])
 
     return {
         rewards,
-        dailyRates,
         isLoading,
         refetch,
     }

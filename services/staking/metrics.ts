@@ -1,5 +1,10 @@
 import { formatUnits } from 'viem'
-import type { StakingPool, StakingPoolStatus, StakingPoolView } from '@/types/staking'
+import type {
+    StakingPool,
+    StakingPoolFilter,
+    StakingPoolStatus,
+    StakingPoolView,
+} from '@/types/staking'
 
 /** `rewardRate` and `rewardPerTokenStored` are scaled by 1e36 in StakingRewards. */
 const REWARD_PRECISION_DECIMALS = 36
@@ -51,13 +56,14 @@ export function hasPosition(pool: StakingPool): boolean {
 
 export function filterStakingPools(
     pools: readonly StakingPool[],
-    filter: 'all' | 'active' | 'my-stakes',
+    filter: StakingPoolFilter,
     nowSeconds: number
 ): StakingPool[] {
-    if (filter === 'my-stakes') return pools.filter(hasPosition)
-    if (filter === 'active')
-        return pools.filter((p) => getStakingStatus(p.view, nowSeconds) === 'active')
-    return [...pools]
+    if (filter === 'all') return [...pools]
+    return pools.filter((p) => {
+        const status = getStakingStatus(p.view, nowSeconds)
+        return status === 'active' || status === 'pending'
+    })
 }
 
 /** Active pools first, then by staked size — an empty live pool still beats a finished one. */
