@@ -2,12 +2,13 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { useAccount } from 'wagmi'
+import { CirclePlay, Coins, Flag, type LucideIcon } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Separator } from '@/components/ui/separator'
 import { EmptyState } from '@/components/ui/empty-state'
 import { PaginationControls } from '@/components/ui/pagination'
 import { FarmIdentity, FarmStatusBadge, ProgramMark } from './farm-status-badge'
-import { FarmListToolbar, FarmSelectMenu } from './farm-list-toolbar'
+import { FarmListToolbar, FarmStatusToggle } from './farm-list-toolbar'
 import { MyFarmTable } from './farm-table'
 import { EndFarmButton } from './end-farm-button'
 import { useMyIncentives } from '@/hooks/useMyIncentives'
@@ -129,6 +130,12 @@ const EMPTY_COPY: Record<MyFarmFilter, { title: string; description: string }> =
     },
 }
 
+const FILTER_ICON: Record<MyFarmFilter, LucideIcon> = {
+    ongoing: CirclePlay,
+    unclaimed: Coins,
+    ended: Flag,
+}
+
 export function MyFarms() {
     const { isConnected } = useAccount()
     const now = useNowSeconds()
@@ -153,6 +160,15 @@ export function MyFarms() {
         [incentives, filter, sort, now, valueByIncentiveId]
     )
 
+    const counts = useMemo(
+        () => ({
+            ongoing: filterMyFarms(incentives, 'ongoing', now).length,
+            unclaimed: filterMyFarms(incentives, 'unclaimed', now).length,
+            ended: filterMyFarms(incentives, 'ended', now).length,
+        }),
+        [incentives, now]
+    )
+
     const pageSize = FARM_PAGE_SIZE[view]
     const totalPages = getTotalPages(visible.length, pageSize)
     const safePage = clampPage(page, totalPages)
@@ -173,9 +189,11 @@ export function MyFarms() {
                     view={view}
                     onViewChange={setView}
                     filters={
-                        <FarmSelectMenu
+                        <FarmStatusToggle
                             value={filter}
                             options={MY_FARM_FILTER_OPTIONS}
+                            icons={FILTER_ICON}
+                            counts={counts}
                             onChange={setFilter}
                             ariaLabel="Filter farms I created"
                         />
