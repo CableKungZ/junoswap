@@ -7,6 +7,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Separator } from '@/components/ui/separator'
 import { EmptyState } from '@/components/ui/empty-state'
 import { PaginationControls } from '@/components/ui/pagination'
+import { Bone } from '@/components/earn/program-list'
 import { FarmIdentity, FarmStatusBadge, ProgramMark } from './farm-status-badge'
 import { FarmListToolbar, FarmStatusToggle } from './farm-list-toolbar'
 import { MyFarmTable } from './farm-table'
@@ -115,6 +116,32 @@ function MyFarmCard({
     )
 }
 
+function MyFarmCardSkeleton() {
+    return (
+        <Card>
+            <CardContent className="p-5">
+                <div className="flex items-center gap-3">
+                    <Bone className="h-9 w-14 rounded-full" />
+                    <div className="space-y-2">
+                        <Bone className="h-4 w-24" />
+                        <Bone className="h-3 w-20" />
+                    </div>
+                </div>
+                <Separator className="my-4" />
+                <div className="space-y-3">
+                    {[0, 1, 2, 3, 4].map((i) => (
+                        <div key={i} className="flex justify-between">
+                            <Bone className="h-4 w-20" />
+                            <Bone className="h-4 w-24" />
+                        </div>
+                    ))}
+                </div>
+                <Bone className="mt-4 h-9 w-full rounded-xl" />
+            </CardContent>
+        </Card>
+    )
+}
+
 const EMPTY_COPY: Record<MyFarmFilter, { title: string; description: string }> = {
     ongoing: {
         title: 'No farms running',
@@ -174,7 +201,7 @@ export function MyFarms() {
     const safePage = clampPage(page, totalPages)
     const pageItems = paginate(visible, safePage, pageSize)
 
-    if (!isConnected || isLoading || incentives.length === 0) return null
+    if (!isConnected || (!isLoading && incentives.length === 0)) return null
 
     const rangeStart = (safePage - 1) * pageSize + 1
     const rangeEnd = rangeStart + pageItems.length - 1
@@ -193,7 +220,7 @@ export function MyFarms() {
                             value={filter}
                             options={MY_FARM_FILTER_OPTIONS}
                             icons={FILTER_ICON}
-                            counts={counts}
+                            counts={isLoading ? undefined : counts}
                             onChange={setFilter}
                             ariaLabel="Filter farms I created"
                         />
@@ -201,7 +228,14 @@ export function MyFarms() {
                 />
             </div>
 
-            {visible.length === 0 ? (
+            {visible.length === 0 && isLoading ? (
+                <div role="status" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                    <span className="sr-only">Loading</span>
+                    {[0, 1, 2].map((i) => (
+                        <MyFarmCardSkeleton key={i} />
+                    ))}
+                </div>
+            ) : visible.length === 0 ? (
                 <EmptyState {...EMPTY_COPY[filter]} />
             ) : (
                 <>

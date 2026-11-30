@@ -19,9 +19,12 @@ import { useStakingPools } from '@/hooks/useStakingPools'
 import { useStakingPoolActions, useClaimAllStaking } from '@/hooks/useStakingActions'
 import { useStakingLots } from '@/hooks/useStakingLots'
 import {
+    Bone,
     ProgramBackLink,
+    ProgramDetailSkeleton,
     ProgramGroupLink,
     ProgramGroupPage,
+    ProgramGroupPageSkeleton,
     ProgramGroupSkeleton,
     ProgramRow,
     type ProgramGroupSummary,
@@ -163,12 +166,16 @@ interface StakingActions {
     isClaiming: boolean
 }
 
-/** APR of a pool that is paying or about to; a finished epoch no longer has one. */
-export function useStakingAprOf(): (pool: StakingPool, now: number) => number | null {
-    const { priceMap } = useTokenPriceMap(useChainId())
+/**
+ * APR of a pool that is paying or about to; a finished epoch no longer has one. Undefined until
+ * prices load.
+ */
+export function useStakingAprOf(): (pool: StakingPool, now: number) => number | null | undefined {
+    const { priceMap, isLoading } = useTokenPriceMap(useChainId())
     return (pool, now) => {
         const status = getStakingStatus(pool.view, now)
         if (status === 'ended' || status === 'closed') return null
+        if (isLoading) return undefined
         return getStakingApr(pool, {
             stakingUsd: priceMap.get(pool.view.stakingToken.toLowerCase()),
             rewardUsd: priceMap.get(pool.view.rewardsToken.toLowerCase()),
@@ -305,7 +312,7 @@ export function StakingProgramRow({
     mine = false,
 }: {
     pool: StakingPool
-    aprPercent: number | null
+    aprPercent: number | null | undefined
     now: number
     actions: StakingActions
     mine?: boolean
@@ -333,6 +340,7 @@ export function StakingProgramRow({
         value: formatAprPercent(aprPercent),
         sub: view.totalSupply === 0n && !isOver ? 'no stakers yet' : undefined,
         accent: aprPercent !== null,
+        isLoading: aprPercent === undefined,
     }
     const schedule: ProgramMetric =
         status === 'active'
@@ -947,7 +955,7 @@ function StatTile({
     sub,
 }: {
     label: string
-    value: string
+    value: React.ReactNode
     unit?: string
     sub?: string
 }) {
@@ -983,7 +991,7 @@ function PoolDetail({
     actions,
 }: {
     pool: StakingPool
-    aprPercent: number | null
+    aprPercent: number | null | undefined
     now: number
     actions: StakingActions
 }) {
@@ -1077,7 +1085,13 @@ function PoolDetail({
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                 <StatTile
                     label="APR"
-                    value={formatAprPercent(aprPercent)}
+                    value={
+                        aprPercent === undefined ? (
+                            <Bone className="h-8 w-20" />
+                        ) : (
+                            formatAprPercent(aprPercent)
+                        )
+                    }
                     sub={view.totalSupply === 0n ? 'no stakers yet' : undefined}
                 />
                 <StatTile
@@ -1250,7 +1264,9 @@ export function StakingPools({
                     ? `${formatBalance(staked, token.decimals)} ${token.symbol} staked`
                     : undefined,
             rewards: uniqueTokens(items.map((p) => p.rewardTokenInfo)),
-            apr: formatAprRange(items.map((p) => aprOf(p, now))),
+            apr: items.some((p) => aprOf(p, now) === undefined)
+                ? undefined
+                : formatAprRange(items.map((p) => aprOf(p, now))),
         }
     }
 
@@ -1291,7 +1307,7 @@ export function StakingPools({
             <div className="space-y-4">
                 <ProgramBackLink href="/earn?tab=token-staking" label="All tokens" />
                 {isLoading ? (
-                    <ProgramGroupSkeleton />
+                    <ProgramGroupPageSkeleton />
                 ) : !token ? (
                     <EmptyState
                         title="Token not found"
@@ -1371,7 +1387,7 @@ export function StakingPoolScreen({ poolAddress }: { poolAddress: string }) {
             {pool ? (
                 <PoolDetail pool={pool} aprPercent={aprOf(pool, now)} now={now} actions={actions} />
             ) : isLoading ? (
-                <div className="h-64 animate-pulse rounded-3xl bg-muted/20" />
+                <ProgramDetailSkeleton />
             ) : (
                 <EmptyState
                     title={isDeployed ? 'Pool not found' : 'Not available'}

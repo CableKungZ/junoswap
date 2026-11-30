@@ -13,6 +13,7 @@ import {
     ProgramBackLink,
     ProgramGroupLink,
     ProgramGroupPage,
+    ProgramGroupPageSkeleton,
     ProgramGroupSkeleton,
     ProgramRow,
     type ProgramGroupSummary,
@@ -81,6 +82,7 @@ interface FarmActions {
 function FarmProgramRow({
     incentive,
     stats,
+    isLoadingStats,
     rewardValueUsd,
     isStaked,
     now,
@@ -90,6 +92,7 @@ function FarmProgramRow({
 }: FarmActions & {
     incentive: Incentive
     stats: FarmStats | undefined
+    isLoadingStats: boolean
     rewardValueUsd: number | undefined
     isStaked: boolean
     now: number
@@ -104,11 +107,13 @@ function FarmProgramRow({
             sub: aprNote(stats),
             hint: APR_HINT,
             accent: stats?.aprPercent !== undefined,
+            isLoading: isLoadingStats,
         },
         {
             label: 'Staked TVL',
             value: stats?.stakedTvlUsd === undefined ? '—' : formatTvl(stats.stakedTvlUsd),
             sub: `${incentive.numberOfStakes} position${incentive.numberOfStakes === 1 ? '' : 's'}`,
+            isLoading: isLoadingStats,
         },
         {
             label: 'Remaining',
@@ -193,7 +198,7 @@ export function MiningFarms({
 
     const { incentives, isLoading } = useIncentives()
     const { valueByIncentiveId } = useIncentiveRewardValues(incentives)
-    const { statsByIncentiveId } = useFarmStats(incentives)
+    const { statsByIncentiveId, isLoading: isLoadingStats } = useFarmStats(incentives)
 
     const { deposits, isLoading: isLoadingDeposits } = useStakerDeposits()
     const { stakes, isLoading: isLoadingStakes } = useFarmStakes(incentives, deposits)
@@ -290,7 +295,7 @@ export function MiningFarms({
                 value={status}
                 options={FARM_STATUS_OPTIONS}
                 icons={STATUS_ICON}
-                counts={counts}
+                counts={isLoading ? undefined : counts}
                 onChange={setStatus}
                 ariaLabel="Filter by status"
             />
@@ -344,10 +349,12 @@ export function MiningFarms({
             count: items.length,
             mine: staked > 0 ? `${staked} staked` : undefined,
             rewards: uniqueTokens(items.map((i) => getDisplayToken(i.rewardTokenInfo))),
-            apr: formatAprRange(items.map((i) => statsByIncentiveId[i.incentiveId]?.aprPercent)),
+            apr: isLoadingStats
+                ? undefined
+                : formatAprRange(items.map((i) => statsByIncentiveId[i.incentiveId]?.aprPercent)),
         }
     }
-    const isBusy = isLoading || isLoadingOwnership
+    const isBusy = (isLoading && incentives.length === 0) || isLoadingOwnership
 
     if (asset) {
         // Read off the unfiltered list, so a pair whose farms all ended still has its page.
@@ -356,8 +363,8 @@ export function MiningFarms({
         return (
             <div className="space-y-4">
                 <ProgramBackLink href="/earn?tab=lp-farming" label="All pairs" />
-                {isBusy ? (
-                    <ProgramGroupSkeleton />
+                {isBusy || (isLoading && !lead) ? (
+                    <ProgramGroupPageSkeleton />
                 ) : !lead ? (
                     <EmptyState
                         title="Pair not found"
@@ -368,6 +375,7 @@ export function MiningFarms({
                         summary={summarize(lead, items)}
                         action={createButton}
                         filters={filters}
+                        isLoadingMore={isLoading}
                         emptyText="No farm for this pair matches these filters. Try another status above."
                     >
                         {items.map((incentive) => (
@@ -375,6 +383,7 @@ export function MiningFarms({
                                 key={incentive.incentiveId}
                                 incentive={incentive}
                                 stats={statsByIncentiveId[incentive.incentiveId]}
+                                isLoadingStats={isLoadingStats}
                                 rewardValueUsd={valueByIncentiveId[incentive.incentiveId]}
                                 isStaked={stakedIncentiveIds.has(incentive.incentiveId)}
                                 now={now}
@@ -406,7 +415,7 @@ export function MiningFarms({
                     description="Reward liquidity providers in any pool by funding the first farm."
                     action={createButton}
                 />
-            ) : groups.length === 0 ? (
+            ) : groups.length === 0 && !isLoading ? (
                 <EmptyState
                     {...EMPTY_FILTER_COPY[ownership.length === 1 ? ownership[0]! : 'all']}
                 />
@@ -419,6 +428,7 @@ export function MiningFarms({
                             {...summarize(items[0]!, items)}
                         />
                     ))}
+                    {isLoading && <ProgramGroupSkeleton count={1} />}
                 </div>
             )}
             <ConnectModal open={isConnectModalOpen} onOpenChange={setIsConnectModalOpen} />

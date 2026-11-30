@@ -72,12 +72,14 @@ export function StakedPositionRow({
     staked,
     pendingReward,
     rate,
+    isLoadingRate,
     now,
     onUnstake,
 }: {
     staked: StakedPosition
     pendingReward: bigint
     rate: StakeRate | undefined
+    isLoadingRate: boolean
     now: number
     onUnstake: (staked: StakedPosition) => void
 }) {
@@ -108,6 +110,7 @@ export function StakedPositionRow({
                             ? 'out of range, not earning'
                             : undefined,
                     accent: !!rate?.aprPercent,
+                    isLoading: isLoadingRate,
                 },
                 {
                     label: status === 'ended' ? 'Ended' : 'Ends',

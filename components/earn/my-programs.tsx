@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { EmptyState } from '@/components/ui/empty-state'
 import { ConnectModal } from '@/components/web3/connect-modal'
-import { ProgramGroupSkeleton } from '@/components/earn/program-list'
+import { ProgramRowsSkeleton } from '@/components/earn/program-list'
 import {
     StakingProgramRow,
     useStakingAprOf,
@@ -46,11 +46,11 @@ export function MyPrograms({
         () => [...new Map(farms.staked.map((s) => [s.incentiveId, s.incentive])).values()],
         [farms.staked]
     )
-    const { rateByStake } = useFarmStats(myIncentives)
+    const { rateByStake, isLoading: isLoadingRates } = useFarmStats(myIncentives)
 
     const count = myPools.length + farms.staked.length + farms.idle.length
-    // Each source lands on its own; show what is in and keep the skeleton for an empty list only.
-    const isLoading = count === 0 && (isLoadingPools || farms.isLoading)
+    // Each source lands on its own: what is in shows at once, with a skeleton under it for the rest.
+    const isLoading = isLoadingPools || farms.isLoading
 
     return (
         <div className="space-y-4">
@@ -80,9 +80,7 @@ export function MyPrograms({
                     description="Everything you have staked, in token pools and in farms, is listed here."
                     action={<Button onClick={() => setIsConnectOpen(true)}>Connect Wallet</Button>}
                 />
-            ) : isLoading ? (
-                <ProgramGroupSkeleton />
-            ) : count === 0 ? (
+            ) : count === 0 && !isLoading ? (
                 <EmptyState
                     title="Nothing staked yet"
                     description="Pick a token or a pair, choose a program, and it will show up here."
@@ -112,6 +110,7 @@ export function MyPrograms({
                                 staked={staked}
                                 pendingReward={farms.rewards.get(key) ?? 0n}
                                 rate={rateByStake.get(key)}
+                                isLoadingRate={isLoadingRates}
                                 now={now}
                                 onUnstake={onUnstake}
                             />
@@ -125,6 +124,7 @@ export function MyPrograms({
                             onWithdrawn={farms.refetch}
                         />
                     ))}
+                    {isLoading && <ProgramRowsSkeleton count={count === 0 ? 3 : 1} />}
                 </Card>
             )}
             {dialogs}

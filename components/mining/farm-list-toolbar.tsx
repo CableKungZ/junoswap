@@ -10,6 +10,7 @@ import {
     DropdownMenuRadioItem,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { Bone } from '@/components/earn/program-list'
 import { cn } from '@/lib/utils'
 import { FARM_SORT_OPTIONS } from '@/services/mining/farm-list'
 import type { FarmSortKey, FarmView } from '@/types/earn'
@@ -124,7 +125,8 @@ export function FarmStatusToggle<T extends string>({
     value: T
     options: readonly MenuOption<T>[]
     icons: Record<T, LucideIcon>
-    counts: Record<T, number>
+    /** Undefined while they load. */
+    counts: Record<T, number> | undefined
     onChange: (value: T) => void
     ariaLabel: string
 }) {
@@ -150,7 +152,8 @@ export function FarmStatusToggle<T extends string>({
                         )}
                     >
                         <Icon className="hidden h-4 w-4 sm:block" aria-hidden />
-                        {label} ({counts[key]})
+                        {label}
+                        {counts ? ` (${counts[key]})` : <Bone className="h-4 w-5" />}
                     </button>
                 )
             })}
