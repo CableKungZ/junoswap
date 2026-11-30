@@ -4,31 +4,32 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useAccount, useChainId } from 'wagmi'
 import { useQueryClient } from '@tanstack/react-query'
-import {
-    ArrowLeft,
-    Check,
-    Copy,
-    ExternalLink,
-    Maximize2,
-    Plus,
-    Settings2,
-    Share2,
-} from 'lucide-react'
+import { Check, Copy, ExternalLink, Maximize2, Plus, Settings2, Share2 } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Separator } from '@/components/ui/separator'
 import { EmptyState } from '@/components/ui/empty-state'
 import { PaginationControls } from '@/components/ui/pagination'
 import { TokenIcon } from '@/components/ui/token-icon'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { ConnectModal } from '@/components/web3/connect-modal'
 import { useStakingPools } from '@/hooks/useStakingPools'
-import { useInfiniteList } from '@/hooks/useInfiniteList'
 import { useStakingPoolActions, useClaimAllStaking } from '@/hooks/useStakingActions'
 import { useStakingLots } from '@/hooks/useStakingLots'
+import {
+    Bone,
+    ProgramBackLink,
+    ProgramDetailSkeleton,
+    ProgramGroupLink,
+    ProgramGroupPage,
+    ProgramGroupPageSkeleton,
+    ProgramGroupSkeleton,
+    ProgramRow,
+    type ProgramGroupSummary,
+    type ProgramMetric,
+} from '@/components/earn/program-list'
 import { StakingCreatorPanel } from '@/components/earn/staking-creator-panel'
 import { useOnTxSuccess } from '@/hooks/useOnTxSuccess'
 import { useNowSeconds } from '@/hooks/useNowSeconds'
@@ -36,13 +37,24 @@ import { useTokenPriceMap } from '@/hooks/useTokenPriceMap'
 import { getStakingRewards } from '@/lib/earn-programs'
 import { clampPage, getTotalPages, paginate } from '@/services/mining/farm-list'
 import {
+    formatAprRange,
+    groupPrograms,
+    stakingGroupKey,
+    uniqueTokens,
+} from '@/services/earn/program-groups'
+import {
     filterStakingPools,
     getStakingApr,
     getStakingStatus,
     rewardPerSecond,
     sortStakingPools,
 } from '@/services/staking/metrics'
-import { formatDuration, formatRelativeTime } from '@/lib/duration'
+import {
+    formatDuration,
+    formatDurationShort,
+    formatRelativeTime,
+    formatRelativeTimeShort,
+} from '@/lib/duration'
 import {
     formatAprPercent,
     formatExactAmount,
@@ -57,19 +69,18 @@ import { txPhase } from '@/lib/tx-flow'
 import { TxFlowDialog, actionStep, type TxStep } from '@/components/ui/tx-flow-dialog'
 import { TxStageFlow, TxStageRecord } from '@/components/ui/tx-stage'
 import type { StakingPool, StakingPoolFilter, StakingPoolStatus } from '@/types/staking'
+import type { Token } from '@/types/token'
 
 const SECONDS_PER_DAY = 86_400
 const LOTS_PER_PAGE = 4
-const POOLS_PER_BATCH = 9
 
 function min(a: bigint, b: bigint): bigint {
     return a < b ? a : b
 }
 
 const FILTERS: { value: StakingPoolFilter; label: string }[] = [
-    { value: 'all', label: 'All pools' },
-    { value: 'active', label: 'Active' },
-    { value: 'my-stakes', label: 'My stakes' },
+    { value: 'available', label: 'Available' },
+    { value: 'all', label: 'All' },
 ]
 
 const STATUS_LABEL: Record<StakingPoolStatus, string> = {
@@ -146,279 +157,354 @@ function Metric({
     )
 }
 
-/** One pool's claim call, with the toasts and the step list its dialog shows. */
-function usePoolClaim(pool: StakingPool) {
+type ManageMode = 'stake' | 'withdraw'
+
+interface StakingActions {
+    manage: (pool: StakingPool, mode: ManageMode) => void
+    claim: (pools: StakingPool[]) => void
+    creatorControls: (pool: StakingPool) => void
+    isClaiming: boolean
+}
+
+/**
+ * APR of a pool that is paying or about to; a finished epoch no longer has one. Undefined until
+ * prices load.
+ */
+export function useStakingAprOf(): (pool: StakingPool, now: number) => number | null | undefined {
+    const { priceMap, isLoading } = useTokenPriceMap(useChainId())
+    return (pool, now) => {
+        const status = getStakingStatus(pool.view, now)
+        if (status === 'ended' || status === 'closed') return null
+        if (isLoading) return undefined
+        return getStakingApr(pool, {
+            stakingUsd: priceMap.get(pool.view.stakingToken.toLowerCase()),
+            rewardUsd: priceMap.get(pool.view.rewardsToken.toLowerCase()),
+        })
+    }
+}
+
+/**
+ * Every dialog a staking row can open. They live above the rows because a full withdrawal or claim
+ * can drop the row from its list, and the dialog still has to show the success frame.
+ */
+export function useStakingDialogs(pools: readonly StakingPool[]): {
+    actions: StakingActions
+    dialogs: React.ReactNode
+} {
     const chainId = useChainId()
-    const claim = useStakingPoolActions(pool.address, pool.view.stakingToken)
-    const [claimOpen, setClaimOpen] = useState(false)
+    const { isConnected } = useAccount()
     const queryClient = useQueryClient()
-    useOnTxSuccess(true, claim.isSuccess, claim.hash, () => {
+    const [managed, setManaged] = useState<StakingPool | null>(null)
+    const [mode, setMode] = useState<ManageMode>('stake')
+    const [creatorPool, setCreatorPool] = useState<StakingPool | null>(null)
+    const [isConnectOpen, setIsConnectOpen] = useState(false)
+
+    const batch = useClaimAllStaking()
+    // Frozen at click: the claimed amounts read zero once balances refetch.
+    const [claiming, setClaiming] = useState<StakingPool[]>([])
+    const [isClaimOpen, setIsClaimOpen] = useState(false)
+    // The write hook keeps reporting its last success, so a second claim tracks its own.
+    const [claimDone, setClaimDone] = useState(false)
+    const runClaim = (targets: readonly StakingPool[]) => {
+        setClaimDone(false)
+        batch.claimAll(targets.map((p) => p.address))
+    }
+    useOnTxSuccess(true, batch.isSuccess, batch.hash, () => {
+        setClaimDone(true)
         toastSuccess('Rewards claimed')
         queryClient.invalidateQueries()
     })
     useEffect(() => {
-        if (claim.error) toastError(claim.error)
-    }, [claim.error])
-    const claimSteps = [
-        actionStep({
-            label: 'Claim rewards',
-            flags: {
-                isPending: claim.isPending,
-                isConfirming: claim.isConfirming,
-                isSuccess: claim.isSuccess,
-                isError: !!claim.error,
-                error: claim.error,
-                hash: claim.hash,
+        if (batch.error) toastError(batch.error)
+    }, [batch.error])
+
+    const claimSteps: TxStep[] =
+        claiming.length === 0
+            ? []
+            : [
+                  actionStep({
+                      label:
+                          claiming.length === 1
+                              ? 'Claim rewards'
+                              : `Claim from ${claiming.length} pools`,
+                      flags: {
+                          isPending: batch.isPending,
+                          isConfirming: batch.isConfirming,
+                          isSuccess: claimDone,
+                          isError: !!batch.error,
+                          error: batch.error,
+                          hash: batch.hash,
+                      },
+                      run: () => runClaim(claiming),
+                      renderStage: (phase) => (
+                          <TxStageRecord
+                              phase={phase}
+                              chainId={chainId}
+                              hash={batch.hash}
+                              rows={claiming.map(
+                                  (p) =>
+                                      [
+                                          `${p.stakingTokenInfo.symbol} pool`,
+                                          `${formatTokenAmount(p.user.earned, p.rewardTokenInfo.decimals)} ${p.rewardTokenInfo.symbol}`,
+                                      ] as const
+                              )}
+                          />
+                      ),
+                  }),
+              ]
+
+    // Keep the open dialog pointed at the freshly read pool, so balances update behind it.
+    const fresh = (pool: StakingPool | null) =>
+        pool ? (pools.find((p) => p.address === pool.address) ?? pool) : null
+
+    return {
+        actions: {
+            manage: (pool, nextMode) => {
+                if (!isConnected) {
+                    setIsConnectOpen(true)
+                    return
+                }
+                setMode(nextMode)
+                setManaged(pool)
             },
-            run: () => claim.claim(),
-            renderStage: (phase) => (
-                <TxStageFlow
-                    phase={phase}
+            claim: (targets) => {
+                setClaiming(targets)
+                setIsClaimOpen(true)
+                runClaim(targets)
+            },
+            creatorControls: setCreatorPool,
+            isClaiming: batch.isPending || batch.isConfirming,
+        },
+        dialogs: (
+            <>
+                <TxFlowDialog
+                    open={isClaimOpen}
+                    onOpenChange={setIsClaimOpen}
+                    title="Claim rewards"
+                    steps={claimSteps}
                     chainId={chainId}
-                    hash={claim.hash}
-                    from={{
-                        kind: 'contract',
-                        label: `${pool.stakingTokenInfo.symbol} pool`,
-                        address: pool.address,
-                        amount: 'Earned',
-                    }}
-                    to={{
-                        kind: 'token',
-                        token: pool.rewardTokenInfo,
-                        amount: formatTokenAmount(pool.user.earned, pool.rewardTokenInfo.decimals),
-                    }}
                 />
-            ),
-        }),
-    ]
-    return { claim, claimOpen, setClaimOpen, claimSteps }
+                <ManagePoolDialog
+                    pool={fresh(managed)}
+                    initialMode={mode}
+                    open={managed !== null}
+                    onClose={() => setManaged(null)}
+                    onSuccess={() => queryClient.invalidateQueries()}
+                />
+                <CreatorControlsDialog
+                    pool={fresh(creatorPool)}
+                    open={creatorPool !== null}
+                    onClose={() => setCreatorPool(null)}
+                    onSettled={() => queryClient.invalidateQueries()}
+                />
+                <ConnectModal open={isConnectOpen} onOpenChange={setIsConnectOpen} />
+            </>
+        ),
+    }
 }
 
-function PoolCard({
+/** `mine` swaps the terms of the pool for the figures of the viewer, as My Programs lists it. */
+export function StakingProgramRow({
     pool,
     aprPercent,
     now,
-    onManage,
-    onCreatorControls,
-    onConnect,
-    fullPage,
+    actions,
+    mine = false,
 }: {
     pool: StakingPool
-    aprPercent: number | null
+    aprPercent: number | null | undefined
     now: number
-    onManage: (pool: StakingPool) => void
-    onCreatorControls: (pool: StakingPool) => void
-    onConnect: () => void
-    fullPage?: boolean
+    actions: StakingActions
+    mine?: boolean
 }) {
     const { address: account, isConnected } = useAccount()
     const chainId = useChainId()
-    const isCreator = !!account && account.toLowerCase() === pool.view.creator.toLowerCase()
-    const status = getStakingStatus(pool.view, now)
-    // Every creator action is only legal between epochs, so the gear stays hidden until then.
-    const canManagePool = status === 'ended' || status === 'closed'
-    const { claim, claimOpen, setClaimOpen, claimSteps } = usePoolClaim(pool)
-    const perDay = rewardPerSecond(pool.view, pool.rewardTokenInfo.decimals) * SECONDS_PER_DAY
-    // A cap is a limit a staker can actually hit, so the card says how close it is.
+    const { view, user, stakingTokenInfo, rewardTokenInfo } = pool
+    const isCreator = !!account && account.toLowerCase() === view.creator.toLowerCase()
+    const status = getStakingStatus(view, now)
+    const isOver = status === 'ended' || status === 'closed'
+    const perDay = rewardPerSecond(view, rewardTokenInfo.decimals) * SECONDS_PER_DAY
+    // A cap is a limit a staker can actually hit, so the row says how close it is.
     const capPercent =
-        pool.view.maxStakingPower > 0n
-            ? Number((pool.view.totalSupply * 10_000n) / pool.view.maxStakingPower) / 100
+        view.maxStakingPower > 0n
+            ? Number((view.totalSupply * 10_000n) / view.maxStakingPower) / 100
             : null
     // Share of the pool is what actually sets this account's cut of the daily reward.
     const sharePercent =
-        pool.user.balance > 0n && pool.view.totalSupply > 0n
-            ? Number((pool.user.balance * 10_000n) / pool.view.totalSupply) / 100
+        user.balance > 0n && view.totalSupply > 0n
+            ? Number((user.balance * 10_000n) / view.totalSupply) / 100
             : null
-    const endsIn =
+
+    const apr: ProgramMetric = {
+        label: 'APR',
+        value: formatAprPercent(aprPercent),
+        sub: view.totalSupply === 0n && !isOver ? 'no stakers yet' : undefined,
+        accent: aprPercent !== null,
+        isLoading: aprPercent === undefined,
+    }
+    const schedule: ProgramMetric =
         status === 'active'
-            ? `Ends ${formatRelativeTime(Number(pool.view.periodFinish), now)}`
+            ? { label: 'Ends', value: formatRelativeTimeShort(Number(view.periodFinish), now) }
             : status === 'pending'
-              ? `Starts ${formatRelativeTime(Number(pool.view.startTime), now)}`
-              : STATUS_LABEL[status]
+              ? { label: 'Starts', value: formatRelativeTimeShort(Number(view.startTime), now) }
+              : { label: 'Status', value: STATUS_LABEL[status] }
+    const metrics: ProgramMetric[] = mine
+        ? [
+              {
+                  label: 'Staked',
+                  value: `${formatBalance(user.balance, stakingTokenInfo.decimals)} ${stakingTokenInfo.symbol}`,
+                  sub: sharePercent === null ? undefined : `${sharePercent.toFixed(2)}% of pool`,
+              },
+              {
+                  label: 'Unclaimed',
+                  value: `${formatRewardAmount(user.earned, rewardTokenInfo.decimals)} ${rewardTokenInfo.symbol}`,
+                  accent: user.earned > 0n,
+              },
+              apr,
+              user.nextUnlockAt > 0n
+                  ? {
+                        label: 'Unlocks',
+                        value: formatRelativeTimeShort(Number(user.nextUnlockAt), now),
+                    }
+                  : schedule,
+          ]
+        : [
+              apr,
+              {
+                  label: 'Lock',
+                  value:
+                      view.lockDuration > 0n
+                          ? formatDurationShort(Number(view.lockDuration))
+                          : 'None',
+              },
+              {
+                  label: 'Total staked',
+                  value: formatBalance(view.totalSupply, stakingTokenInfo.decimals),
+                  sub:
+                      capPercent === null
+                          ? undefined
+                          : `${capPercent.toFixed(capPercent >= 10 ? 0 : 1)}% of cap`,
+                  hint:
+                      capPercent === null
+                          ? undefined
+                          : `${formatExactAmount(view.totalSupply, stakingTokenInfo.decimals)} of ${formatExactAmount(
+                                view.maxStakingPower,
+                                stakingTokenInfo.decimals
+                            )} ${stakingTokenInfo.symbol} staked`,
+              },
+              schedule,
+          ]
 
     return (
-        <Card className="position-card-hover flex flex-col overflow-hidden">
-            <TxFlowDialog
-                open={claimOpen}
-                onOpenChange={setClaimOpen}
-                title="Claim rewards"
-                steps={claimSteps}
-                chainId={chainId}
-            />
-            <CardContent className="flex flex-1 flex-col p-5">
-                <div className="flex items-start justify-between gap-2">
-                    <div className="flex min-w-0 items-center gap-3">
-                        <TokenIcon
-                            src={pool.stakingTokenInfo.logo}
-                            symbol={pool.stakingTokenInfo.symbol}
-                            size="md"
-                        />
-                        <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                                <span className="truncate font-semibold">
-                                    Stake {pool.stakingTokenInfo.symbol}
-                                </span>
-                                {!fullPage && (
-                                    <Link
-                                        href={`/earn/staking/${pool.address}?chain=${chainId}`}
-                                        title="Open pool full screen"
-                                        aria-label="Open pool full screen"
-                                        className="shrink-0 text-muted-foreground transition-colors hover:text-foreground"
-                                    >
-                                        <Maximize2 className="h-3.5 w-3.5" />
-                                    </Link>
-                                )}
-                            </div>
-                            <div className="truncate text-xs text-muted-foreground">
-                                Earn {pool.rewardTokenInfo.symbol} ·{' '}
-                                {pool.view.lockDuration > 0n
-                                    ? `${formatDuration(Number(pool.view.lockDuration))} lock`
-                                    : 'no lock'}
-                            </div>
-                            <div className="truncate text-xs text-muted-foreground">{endsIn}</div>
-                            <div className="truncate text-xs text-muted-foreground">
-                                Created by{' '}
-                                <a
-                                    href={`${getChainMetadata(chainId).explorer}/address/${pool.view.creator}`}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    title={pool.view.creator}
-                                    className="font-mono hover:text-foreground"
-                                >
-                                    {formatAddress(pool.view.creator)}
-                                </a>
-                                {isCreator && ' (you)'}
-                            </div>
+        <ProgramRow
+            identity={
+                <div className="flex min-w-0 items-center gap-3">
+                    <TokenIcon
+                        src={mine ? stakingTokenInfo.logo : rewardTokenInfo.logo}
+                        symbol={mine ? stakingTokenInfo.symbol : rewardTokenInfo.symbol}
+                        size="md"
+                    />
+                    <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                            <span className="truncate font-semibold">
+                                {mine
+                                    ? `Stake ${stakingTokenInfo.symbol}`
+                                    : `Earn ${rewardTokenInfo.symbol}`}
+                            </span>
+                            <Link
+                                href={`/earn/staking/${pool.address}?chain=${chainId}`}
+                                title="Open pool full screen"
+                                aria-label="Open pool full screen"
+                                className="shrink-0 text-muted-foreground transition-colors hover:text-foreground"
+                            >
+                                <Maximize2 className="h-3.5 w-3.5" />
+                            </Link>
+                        </div>
+                        <div className="truncate text-xs text-muted-foreground">
+                            {mine
+                                ? `Earn ${rewardTokenInfo.symbol}`
+                                : isOver || perDay <= 0
+                                  ? 'No rewards running'
+                                  : `${formatRateAmount(perDay, rewardTokenInfo.symbol)} per day`}
+                        </div>
+                        <div className="truncate text-xs text-muted-foreground">
+                            By{' '}
+                            <a
+                                href={`${getChainMetadata(chainId).explorer}/address/${view.creator}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title={view.creator}
+                                className="font-mono hover:text-foreground"
+                            >
+                                {formatAddress(view.creator)}
+                            </a>
+                            {isCreator && ' (you)'}
                         </div>
                     </div>
-                    <StatusBadge status={status} />
                 </div>
-
-                <Separator className="my-4" />
-
-                <div className="flex flex-1 flex-col gap-4">
-                    <div className="grid grid-cols-2 gap-4">
-                        <Metric
-                            label="APR"
-                            value={formatAprPercent(aprPercent)}
-                            sub={pool.view.totalSupply === 0n ? 'no stakers yet' : undefined}
-                        />
-                        <Metric
-                            label="Total staked"
-                            unit={pool.stakingTokenInfo.symbol}
-                            value={formatBalance(
-                                pool.view.totalSupply,
-                                pool.stakingTokenInfo.decimals
-                            )}
-                            sub={
-                                capPercent === null
-                                    ? undefined
-                                    : `${capPercent.toFixed(capPercent >= 10 ? 0 : 1)}% of ${formatBalance(
-                                          pool.view.maxStakingPower,
-                                          pool.stakingTokenInfo.decimals
-                                      )} cap`
-                            }
-                            subHint={
-                                capPercent === null
-                                    ? undefined
-                                    : `${formatExactAmount(pool.view.totalSupply, pool.stakingTokenInfo.decimals)} of ${formatExactAmount(
-                                          pool.view.maxStakingPower,
-                                          pool.stakingTokenInfo.decimals
-                                      )} ${pool.stakingTokenInfo.symbol} staked`
-                            }
-                        />
-                    </div>
-                    <div className="grid grid-cols-2 gap-4">
-                        <Metric
-                            label="Daily Reward"
-                            unit={pool.rewardTokenInfo.symbol}
-                            value={perDay > 0 ? formatRateAmount(perDay) : '—'}
-                            hint="The epoch's whole budget spread evenly over its duration, then split between everyone staked at that moment — so your share moves with the total staked, not with the clock."
-                        />
-                        <Metric
-                            label="Your staked power"
-                            unit={pool.stakingTokenInfo.symbol}
-                            value={formatBalance(pool.user.balance, pool.stakingTokenInfo.decimals)}
-                            sub={
-                                sharePercent === null
-                                    ? 'nothing staked yet'
-                                    : `${sharePercent.toFixed(2)}% of the pool`
-                            }
-                            accent={pool.user.balance > 0n}
-                        />
-                    </div>
-
-                    {pool.user.earned > 0n && (
-                        <div className="mt-auto rounded-xl bg-muted/30 px-3 py-2 text-xs">
-                            <div className="flex items-baseline justify-between">
-                                <span className="text-muted-foreground">Earned</span>
-                                <span className="font-medium tabular-nums text-positive">
-                                    {formatRewardAmount(
-                                        pool.user.earned,
-                                        pool.rewardTokenInfo.decimals
-                                    )}{' '}
-                                    {pool.rewardTokenInfo.symbol}
-                                </span>
-                            </div>
-                        </div>
-                    )}
-                </div>
-
-                <div className="mt-4 flex gap-2">
-                    {isConnected && pool.user.earned > 0n && (
+            }
+            metrics={metrics}
+            actions={
+                <>
+                    {user.earned > 0n && (
                         <Button
-                            className="flex-1"
+                            size="sm"
                             variant="outline"
-                            disabled={claim.isPending || claim.isConfirming}
-                            isLoading={claim.isPending || claim.isConfirming}
-                            onClick={() => {
-                                setClaimOpen(true)
-                                claim.claim()
-                            }}
+                            disabled={actions.isClaiming}
+                            onClick={() => actions.claim([pool])}
                         >
                             Claim
                         </Button>
                     )}
-                    <Button
-                        className="flex-1"
-                        variant={status === 'active' ? 'default' : 'outline'}
-                        onClick={() => (isConnected ? onManage(pool) : onConnect())}
-                    >
-                        {isConnected ? 'Manage' : 'Connect Wallet'}
-                    </Button>
-                    {isCreator && canManagePool && (
+                    {user.balance > 0n && (
                         <Button
+                            size="sm"
                             variant="outline"
-                            size="icon"
-                            className="shrink-0"
+                            onClick={() => actions.manage(pool, 'withdraw')}
+                        >
+                            Withdraw
+                        </Button>
+                    )}
+                    {!isOver && (
+                        <Button size="sm" onClick={() => actions.manage(pool, 'stake')}>
+                            {isConnected ? 'Stake' : 'Connect Wallet'}
+                        </Button>
+                    )}
+                    {/* Every creator action is only legal between epochs. */}
+                    {isCreator && isOver && (
+                        <Button
+                            size="sm"
+                            variant="outline"
                             title="Creator controls"
                             aria-label="Creator controls"
-                            onClick={() => onCreatorControls(pool)}
+                            onClick={() => actions.creatorControls(pool)}
                         >
                             <Settings2 />
                         </Button>
                     )}
-                </div>
-            </CardContent>
-        </Card>
+                </>
+            }
+        />
     )
 }
 
 /** Stake, withdraw and claim for one pool. Balances and allowance come from the lens read. */
 function ManagePoolDialog({
     pool,
+    initialMode,
     open,
     onClose,
     onSuccess,
 }: {
     pool: StakingPool | null
+    initialMode: ManageMode
     open: boolean
     onClose: () => void
     onSuccess: () => void
 }) {
     const now = useNowSeconds()
     const chainId = useChainId()
-    const [mode, setMode] = useState<'stake' | 'withdraw'>('stake')
+    const [mode, setMode] = useState<ManageMode>(initialMode)
     const [amount, setAmount] = useState('')
     const actions = useStakingPoolActions(pool?.address, pool?.view.stakingToken)
     const [txOpen, setTxOpen] = useState(false)
@@ -446,13 +532,13 @@ function ManagePoolDialog({
 
     useEffect(() => {
         if (!open) return
-        setMode('stake')
+        setMode(initialMode)
         setAmount('')
         setLotPage(1)
         queuedMain.current = null
         setPrepDone(false)
         setMainDone(false)
-    }, [open, pool?.address])
+    }, [open, pool?.address, initialMode])
 
     // One click: the prep step carries the call it was for, so the wallet asks twice but the
     // user never has to come back and press the button again.
@@ -869,7 +955,7 @@ function StatTile({
     sub,
 }: {
     label: string
-    value: string
+    value: React.ReactNode
     unit?: string
     sub?: string
 }) {
@@ -902,20 +988,15 @@ function PoolDetail({
     pool,
     aprPercent,
     now,
-    onManage,
-    onCreatorControls,
-    onConnect,
+    actions,
 }: {
     pool: StakingPool
-    aprPercent: number | null
+    aprPercent: number | null | undefined
     now: number
-    onManage: (pool: StakingPool) => void
-    onCreatorControls: (pool: StakingPool) => void
-    onConnect: () => void
+    actions: StakingActions
 }) {
     const { address: account, isConnected } = useAccount()
     const chainId = useChainId()
-    const { claim, claimOpen, setClaimOpen, claimSteps } = usePoolClaim(pool)
     const { view, user, stakingTokenInfo, rewardTokenInfo } = pool
     const status = getStakingStatus(view, now)
     const isCreator = !!account && account.toLowerCase() === view.creator.toLowerCase()
@@ -948,14 +1029,6 @@ function PoolDetail({
 
     return (
         <div className="space-y-6">
-            <TxFlowDialog
-                open={claimOpen}
-                onOpenChange={setClaimOpen}
-                title="Claim rewards"
-                steps={claimSteps}
-                chainId={chainId}
-            />
-
             <div className="relative overflow-hidden rounded-3xl border border-border/50 bg-card/60 p-6 sm:p-8">
                 <div className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-primary/10 blur-3xl" />
                 <div className="relative flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
@@ -1012,7 +1085,13 @@ function PoolDetail({
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                 <StatTile
                     label="APR"
-                    value={formatAprPercent(aprPercent)}
+                    value={
+                        aprPercent === undefined ? (
+                            <Bone className="h-8 w-20" />
+                        ) : (
+                            formatAprPercent(aprPercent)
+                        )
+                    }
                     sub={view.totalSupply === 0n ? 'no stakers yet' : undefined}
                 />
                 <StatTile
@@ -1119,25 +1198,24 @@ function PoolDetail({
                         <div className="flex flex-col gap-2">
                             <Button
                                 variant={status === 'active' ? 'default' : 'outline'}
-                                onClick={() => (isConnected ? onManage(pool) : onConnect())}
+                                onClick={() => actions.manage(pool, 'stake')}
                             >
                                 {isConnected ? 'Stake / Withdraw' : 'Connect Wallet'}
                             </Button>
                             {isConnected && user.earned > 0n && (
                                 <Button
                                     variant="outline"
-                                    disabled={claim.isPending || claim.isConfirming}
-                                    isLoading={claim.isPending || claim.isConfirming}
-                                    onClick={() => {
-                                        setClaimOpen(true)
-                                        claim.claim()
-                                    }}
+                                    isLoading={actions.isClaiming}
+                                    onClick={() => actions.claim([pool])}
                                 >
                                     Claim rewards
                                 </Button>
                             )}
                             {isCreator && canManagePool && (
-                                <Button variant="outline" onClick={() => onCreatorControls(pool)}>
+                                <Button
+                                    variant="outline"
+                                    onClick={() => actions.creatorControls(pool)}
+                                >
                                     <Settings2 />
                                     Creator controls
                                 </Button>
@@ -1150,229 +1228,177 @@ function PoolDetail({
     )
 }
 
-/** `poolAddress` narrows the list to that one pool, as the shareable full-screen page. */
+/** Staking programs grouped by the token they take: pick a token, then one of its programs. */
 export function StakingPools({
     onCreate,
-    poolAddress,
+    asset,
 }: {
-    onCreate?: () => void
-    poolAddress?: string
+    onCreate: () => void
+    /** The token whose page is open; null lists every token. */
+    asset: string | null
 }) {
-    const chainId = useChainId()
     const now = useNowSeconds()
-    const queryClient = useQueryClient()
     const { pools, isLoading } = useStakingPools()
-    const { priceMap } = useTokenPriceMap(chainId)
-    const [filter, setFilter] = useState<StakingPoolFilter>('all')
-    const [managed, setManaged] = useState<StakingPool | null>(null)
-    const [creatorPool, setCreatorPool] = useState<StakingPool | null>(null)
-    const [isConnectOpen, setIsConnectOpen] = useState(false)
+    const aprOf = useStakingAprOf()
+    const { actions, dialogs } = useStakingDialogs(pools)
+    const [filter, setFilter] = useState<StakingPoolFilter>('available')
 
-    const visible = useMemo(
+    const groups = useMemo(
         () =>
-            poolAddress
-                ? pools.filter((p) => p.address.toLowerCase() === poolAddress.toLowerCase())
-                : sortStakingPools(filterStakingPools(pools, filter, now), now),
-        [pools, filter, now, poolAddress]
+            groupPrograms(
+                sortStakingPools(filterStakingPools(pools, filter, now), now),
+                stakingGroupKey
+            ),
+        [pools, filter, now]
     )
 
-    const { shown, hasMore, sentinelRef } = useInfiniteList(visible, POOLS_PER_BATCH, filter)
+    const summarize = (token: Token, items: readonly StakingPool[]): ProgramGroupSummary => {
+        const staked = items.reduce((sum, p) => sum + p.user.balance, 0n)
+        return {
+            icon: <TokenIcon src={token.logo} symbol={token.symbol} size="md" />,
+            verb: 'Stake',
+            title: token.symbol,
+            count: items.length,
+            mine:
+                staked > 0n
+                    ? `${formatBalance(staked, token.decimals)} ${token.symbol} staked`
+                    : undefined,
+            rewards: uniqueTokens(items.map((p) => p.rewardTokenInfo)),
+            apr: items.some((p) => aprOf(p, now) === undefined)
+                ? undefined
+                : formatAprRange(items.map((p) => aprOf(p, now))),
+        }
+    }
 
-    // One transaction for every pool that owes the viewer something.
-    const claimable = useMemo(() => pools.filter((p) => p.user.earned > 0n), [pools])
-    const batch = useClaimAllStaking()
-    // Frozen at click: the claimed pools drop out of `claimable` once balances refetch.
-    const [claimAllPools, setClaimAllPools] = useState<StakingPool[] | null>(null)
-    const claimAllSteps: TxStep[] = claimAllPools
-        ? [
-              actionStep({
-                  label: `Claim from ${claimAllPools.length} pools`,
-                  flags: {
-                      isPending: batch.isPending,
-                      isConfirming: batch.isConfirming,
-                      isSuccess: batch.isSuccess,
-                      isError: !!batch.error,
-                      error: batch.error,
-                      hash: batch.hash,
-                  },
-                  run: () => batch.claimAll(claimAllPools.map((p) => p.address)),
-                  renderStage: (phase) => (
-                      <TxStageRecord
-                          phase={phase}
-                          chainId={chainId}
-                          hash={batch.hash}
-                          rows={claimAllPools.map(
-                              (p) =>
-                                  [
-                                      `${p.stakingTokenInfo.symbol} pool`,
-                                      `${formatTokenAmount(p.user.earned, p.rewardTokenInfo.decimals)} ${p.rewardTokenInfo.symbol}`,
-                                  ] as const
-                          )}
-                      />
-                  ),
-              }),
-          ]
-        : []
-    useOnTxSuccess(true, batch.isSuccess, batch.hash, () => {
-        toastSuccess('Rewards claimed')
-        queryClient.invalidateQueries()
-    })
-    useEffect(() => {
-        if (batch.error) toastError(batch.error)
-    }, [batch.error])
-
-    // Keep the open dialog pointed at the freshly read pool, so balances update behind it.
-    const fresh = (pool: StakingPool | null) =>
-        pool ? (pools.find((p) => p.address === pool.address) ?? pool) : null
-    const managedPool = fresh(managed)
-    const creatorControlsPool = fresh(creatorPool)
-
-    const header = poolAddress ? (
-        <Link
-            href="/earn?tab=token-staking"
-            className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
-        >
-            <ArrowLeft className="h-4 w-4" />
-            All staking pools
-        </Link>
-    ) : (
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <h2 className="text-lg font-semibold sm:text-xl">Staking Pools</h2>
-            <div className="flex flex-wrap items-center gap-2">
-                <div className="flex rounded-xl bg-muted/30 p-1">
-                    {FILTERS.map((f) => (
-                        <button
-                            key={f.value}
-                            type="button"
-                            onClick={() => setFilter(f.value)}
-                            className={`rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
-                                filter === f.value
-                                    ? 'bg-background text-foreground'
-                                    : 'text-muted-foreground hover:text-foreground'
-                            }`}
-                        >
-                            {f.label}
-                        </button>
-                    ))}
-                </div>
-                {claimable.length > 1 && (
-                    <Button
-                        variant="outline"
-                        disabled={batch.isPending || batch.isConfirming}
-                        isLoading={batch.isPending || batch.isConfirming}
-                        loadingText="Claiming..."
-                        onClick={() => {
-                            setClaimAllPools(claimable)
-                            batch.claimAll(claimable.map((p) => p.address))
-                        }}
+    const createButton = (
+        <Button variant="outline" onClick={onCreate}>
+            <Plus />
+            Create Program
+        </Button>
+    )
+    const toolbar = (
+        <div className="flex flex-wrap items-center gap-2">
+            <div className="flex rounded-xl bg-muted/30 p-1">
+                {FILTERS.map((f) => (
+                    <button
+                        key={f.value}
+                        type="button"
+                        aria-pressed={filter === f.value}
+                        onClick={() => setFilter(f.value)}
+                        className={`rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
+                            filter === f.value
+                                ? 'bg-background text-foreground'
+                                : 'text-muted-foreground hover:text-foreground'
+                        }`}
                     >
-                        Claim all ({claimable.length})
-                    </Button>
-                )}
-                <TxFlowDialog
-                    open={claimAllPools !== null}
-                    onOpenChange={(o) => !o && setClaimAllPools(null)}
-                    title="Claim all rewards"
-                    steps={claimAllSteps}
-                    chainId={chainId}
-                />
-                <Button variant="outline" onClick={onCreate}>
-                    <Plus />
-                    Create Program
-                </Button>
+                        {f.label}
+                    </button>
+                ))}
             </div>
+            {createButton}
         </div>
     )
 
-    if (!getStakingRewards(chainId)) {
+    if (asset) {
+        // Read off the unfiltered list, so a token whose programs all ended still has its page.
+        const token = pools.find((p) => stakingGroupKey(p) === asset)?.stakingTokenInfo
+        const items = groups.find((g) => g.key === asset)?.items ?? []
         return (
             <div className="space-y-4">
-                <h2 className="text-lg font-semibold sm:text-xl">Staking Pools</h2>
-                <EmptyState
-                    title="Not available"
-                    description="Token staking is not available on this chain."
-                />
+                <ProgramBackLink href="/earn?tab=token-staking" label="All tokens" />
+                {isLoading ? (
+                    <ProgramGroupPageSkeleton />
+                ) : !token ? (
+                    <EmptyState
+                        title="Token not found"
+                        description="No staking program takes this token on the connected network."
+                    />
+                ) : (
+                    <ProgramGroupPage
+                        summary={summarize(token, items)}
+                        action={toolbar}
+                        emptyText="Every program for this token has ended. Switch to All to see them."
+                    >
+                        {items.map((pool) => (
+                            <StakingProgramRow
+                                key={pool.address}
+                                pool={pool}
+                                aprPercent={aprOf(pool, now)}
+                                now={now}
+                                actions={actions}
+                            />
+                        ))}
+                    </ProgramGroupPage>
+                )}
+                {dialogs}
             </div>
         )
     }
 
     return (
         <div className="space-y-4">
-            {header}
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <h2 className="text-lg font-semibold sm:text-xl">Choose a token to stake</h2>
+                {toolbar}
+            </div>
             {isLoading ? (
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                    {[0, 1, 2].map((i) => (
-                        <Card key={i}>
-                            <CardContent className="h-64 animate-pulse p-5" />
-                        </Card>
-                    ))}
-                </div>
-            ) : visible.length === 0 ? (
+                <ProgramGroupSkeleton />
+            ) : groups.length === 0 ? (
                 <EmptyState
-                    title={pools.length === 0 ? 'No staking pools yet' : 'Nothing matches'}
+                    title={pools.length === 0 ? 'No staking pools yet' : 'Nothing to stake in'}
                     description={
-                        poolAddress
-                            ? 'This pool was not found on the connected network.'
-                            : pools.length === 0
-                              ? 'Open the first pool: pick a token to stake, a reward and a schedule.'
-                              : 'No pool matches this filter.'
+                        pools.length === 0
+                            ? 'Open the first pool: pick a token to stake, a reward and a schedule.'
+                            : 'Every program here has ended. Switch to All to see them.'
                     }
-                    action={
-                        pools.length === 0 && !poolAddress && onCreate ? (
-                            <Button variant="outline" onClick={onCreate}>
-                                <Plus />
-                                Create Program
-                            </Button>
-                        ) : undefined
-                    }
+                    action={pools.length === 0 ? createButton : undefined}
                 />
             ) : (
-                <>
-                    <div
-                        className={cn(
-                            'grid grid-cols-1 gap-4',
-                            !poolAddress && 'sm:grid-cols-2 lg:grid-cols-3'
-                        )}
-                    >
-                        {shown.map((pool) => {
-                            const Item = poolAddress ? PoolDetail : PoolCard
-                            return (
-                                <Item
-                                    key={pool.address}
-                                    pool={pool}
-                                    now={now}
-                                    aprPercent={getStakingApr(pool, {
-                                        stakingUsd: priceMap.get(
-                                            pool.view.stakingToken.toLowerCase()
-                                        ),
-                                        rewardUsd: priceMap.get(
-                                            pool.view.rewardsToken.toLowerCase()
-                                        ),
-                                    })}
-                                    onManage={setManaged}
-                                    onCreatorControls={setCreatorPool}
-                                    onConnect={() => setIsConnectOpen(true)}
-                                    fullPage={!!poolAddress}
-                                />
-                            )
-                        })}
-                    </div>
-                    {hasMore && <div ref={sentinelRef} className="h-10" aria-hidden />}
-                </>
+                <div className="space-y-3">
+                    {groups.map(({ key, items }) => (
+                        <ProgramGroupLink
+                            key={key}
+                            href={`/earn?tab=token-staking&asset=${key}`}
+                            {...summarize(items[0]!.stakingTokenInfo, items)}
+                        />
+                    ))}
+                </div>
             )}
-            <ManagePoolDialog
-                pool={managedPool}
-                open={managed !== null}
-                onClose={() => setManaged(null)}
-                onSuccess={() => queryClient.invalidateQueries()}
+            {dialogs}
+        </div>
+    )
+}
+
+/** One pool as the shareable full-screen page. */
+export function StakingPoolScreen({ poolAddress }: { poolAddress: string }) {
+    const isDeployed = !!getStakingRewards(useChainId())
+    const now = useNowSeconds()
+    const { pools, isLoading } = useStakingPools()
+    const aprOf = useStakingAprOf()
+    const { actions, dialogs } = useStakingDialogs(pools)
+    const pool = pools.find((p) => p.address.toLowerCase() === poolAddress.toLowerCase())
+
+    return (
+        <div className="space-y-4">
+            <ProgramBackLink
+                href={`/earn?tab=token-staking${pool ? `&asset=${stakingGroupKey(pool)}` : ''}`}
+                label={pool ? `${pool.stakingTokenInfo.symbol} programs` : 'All tokens'}
             />
-            <CreatorControlsDialog
-                pool={creatorControlsPool}
-                open={creatorPool !== null}
-                onClose={() => setCreatorPool(null)}
-                onSettled={() => queryClient.invalidateQueries()}
-            />
-            <ConnectModal open={isConnectOpen} onOpenChange={setIsConnectOpen} />
+            {pool ? (
+                <PoolDetail pool={pool} aprPercent={aprOf(pool, now)} now={now} actions={actions} />
+            ) : isLoading ? (
+                <ProgramDetailSkeleton />
+            ) : (
+                <EmptyState
+                    title={isDeployed ? 'Pool not found' : 'Not available'}
+                    description={
+                        isDeployed
+                            ? 'This pool was not found on the connected network.'
+                            : 'Token staking is not available on this chain.'
+                    }
+                />
+            )}
+            {dialogs}
         </div>
     )
 }

@@ -1,82 +1,58 @@
 'use client'
 
 import { EARN_PROGRAM_BADGE, getAvailablePrograms, type EarnProgram } from '@/lib/earn-programs'
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useAccount, useChainId } from 'wagmi'
-import { Plus } from 'lucide-react'
-import { Card, CardContent } from '@/components/ui/card'
+import { ArrowUpDown, CirclePlay, Clock, Droplets, Flag, Plus, type LucideIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
-import { PaginationControls } from '@/components/ui/pagination'
-import { TokenIconSkeleton } from '@/components/ui/token-icon'
+import { TokenIconPair } from '@/components/ui/token-icon'
 import { ConnectModal } from '@/components/web3/connect-modal'
-import { MiningFarmCard } from './farm-card'
-import { FarmListToolbar, FarmMultiSelectMenu } from './farm-list-toolbar'
-import { FarmTable } from './farm-table'
+import {
+    DetailsLink,
+    ProgramBackLink,
+    ProgramGroupLink,
+    ProgramGroupPage,
+    ProgramGroupPageSkeleton,
+    ProgramGroupSkeleton,
+    ProgramRow,
+    type ProgramGroupSummary,
+    type ProgramMetric,
+} from '@/components/earn/program-list'
+import { FarmIdentity } from './farm-status-badge'
+import { FarmMultiSelectMenu, FarmSelectMenu, FarmStatusToggle } from './farm-list-toolbar'
 import { useIncentives } from '@/hooks/useIncentives'
 import { useIncentiveRewardValues } from '@/hooks/useIncentiveRewardValues'
 import { useFarmOwnership } from '@/hooks/useFarmOwnership'
-import { useFarmStats } from '@/hooks/useFarmStats'
+import { APR_HINT, aprNote, useFarmStats, type FarmStats } from '@/hooks/useFarmStats'
 import { toStakedPosition, useFarmStakes } from '@/hooks/useFarmStakes'
-import { usePendingRewardsMultiple } from '@/hooks/useRewards'
-import { formatRewardAmount } from '@/lib/format'
-import { getDisplayToken } from '@/lib/tokens'
 import { useStakerDeposits } from '@/hooks/useStakerDeposits'
 import { useNowSeconds } from '@/hooks/useNowSeconds'
+import { formatRelativeTimeShort } from '@/lib/duration'
+import { formatAprPercent, formatRewardAmount, formatTvl } from '@/lib/format'
+import { getDisplayToken } from '@/lib/tokens'
+import {
+    farmGroupKey,
+    formatAprRange,
+    groupPrograms,
+    uniqueTokens,
+} from '@/services/earn/program-groups'
 import {
     DEFAULT_FARM_SORT,
-    DEFAULT_FARM_STATUSES,
-    FARM_PAGE_SIZE,
-    DEFAULT_FARM_VIEW,
+    DEFAULT_FARM_STATUS,
     FARM_OWNERSHIP_OPTIONS,
+    FARM_SORT_OPTIONS,
     FARM_STATUS_OPTIONS,
-    clampPage,
     filterFarms,
     getFarmStatusAt,
-    getTotalPages,
-    paginate,
     sortFarms,
 } from '@/services/mining/farm-list'
-import type {
-    FarmOwnershipFilter,
-    FarmSortKey,
-    FarmStatusFilter,
-    FarmView,
-    Incentive,
-} from '@/types/earn'
+import type { FarmOwnershipFilter, FarmSortKey, FarmStatusFilter, Incentive } from '@/types/earn'
 
-function FarmCardSkeleton() {
-    return (
-        <Card>
-            <CardContent className="p-5">
-                <div className="animate-pulse space-y-4">
-                    <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-3">
-                            <div className="flex -space-x-2">
-                                <TokenIconSkeleton size="md" />
-                                <TokenIconSkeleton size="md" />
-                            </div>
-                            <div className="space-y-1.5">
-                                <div className="h-4 w-28 bg-muted rounded" />
-                                <div className="h-3 w-20 bg-muted rounded" />
-                            </div>
-                        </div>
-                        <div className="h-5 w-16 bg-muted rounded-full" />
-                    </div>
-                    <div className="h-[1px] bg-muted" />
-                    <div className="grid grid-cols-2 gap-4">
-                        {[0, 1, 2, 3].map((i) => (
-                            <div key={i} className="space-y-2">
-                                <div className="h-3 w-16 bg-muted rounded" />
-                                <div className="h-5 w-20 bg-muted rounded" />
-                            </div>
-                        ))}
-                    </div>
-                    <div className="h-9 w-full bg-muted rounded-xl" />
-                </div>
-            </CardContent>
-        </Card>
-    )
+const STATUS_ICON: Record<FarmStatusFilter, LucideIcon> = {
+    active: CirclePlay,
+    upcoming: Clock,
+    ended: Flag,
 }
 
 const EMPTY_FILTER_COPY: Record<
@@ -97,32 +73,133 @@ const EMPTY_FILTER_COPY: Record<
     },
 }
 
+interface FarmActions {
+    onStake: (incentive: Incentive) => void
+    onUnstake: (incentive: Incentive) => void
+    onAddLiquidity: (incentive: Incentive) => void
+}
+
+function FarmProgramRow({
+    incentive,
+    stats,
+    isLoadingStats,
+    rewardValueUsd,
+    isStaked,
+    now,
+    onStake,
+    onUnstake,
+    onAddLiquidity,
+}: FarmActions & {
+    incentive: Incentive
+    stats: FarmStats | undefined
+    isLoadingStats: boolean
+    rewardValueUsd: number | undefined
+    isStaked: boolean
+    now: number
+}) {
+    const chainId = useChainId()
+    const { isConnected } = useAccount()
+    const status = getFarmStatusAt(incentive, now)
+    const metrics: ProgramMetric[] = [
+        {
+            label: 'APR',
+            value: formatAprPercent(stats?.aprPercent),
+            sub: aprNote(stats),
+            hint: APR_HINT,
+            accent: stats?.aprPercent !== undefined,
+            isLoading: isLoadingStats,
+        },
+        {
+            label: 'Staked TVL',
+            value: stats?.stakedTvlUsd === undefined ? '—' : formatTvl(stats.stakedTvlUsd),
+            sub: `${incentive.numberOfStakes} position${incentive.numberOfStakes === 1 ? '' : 's'}`,
+            isLoading: isLoadingStats,
+        },
+        {
+            label: 'Remaining',
+            value: `${formatRewardAmount(
+                incentive.totalRewardUnclaimed,
+                incentive.rewardTokenInfo.decimals
+            )} ${getDisplayToken(incentive.rewardTokenInfo).symbol}`,
+            sub: rewardValueUsd === undefined ? undefined : formatTvl(rewardValueUsd),
+        },
+        {
+            label: status === 'pending' ? 'Starts' : status === 'active' ? 'Ends' : 'Ended',
+            value: formatRelativeTimeShort(
+                status === 'pending' ? incentive.startTime : incentive.endTime,
+                now
+            ),
+        },
+    ]
+
+    return (
+        <ProgramRow
+            identity={<FarmIdentity incentive={incentive} size="sm" withProgram />}
+            metrics={metrics}
+            actions={
+                <>
+                    {isStaked && (
+                        <Button size="sm" variant="outline" onClick={() => onUnstake(incentive)}>
+                            Unstake
+                        </Button>
+                    )}
+                    {status !== 'ended' && (
+                        <>
+                            <Button
+                                size="sm"
+                                disabled={isConnected && status === 'pending'}
+                                onClick={() => onStake(incentive)}
+                            >
+                                {!isConnected
+                                    ? 'Connect Wallet'
+                                    : status === 'pending'
+                                      ? 'Soon'
+                                      : 'Stake'}
+                            </Button>
+                            {/* A staker already has the liquidity, and the full page offers more. */}
+                            {!isStaked && (
+                                <Button
+                                    size="sm"
+                                    variant="outline"
+                                    title="Add liquidity to this pool"
+                                    aria-label="Add liquidity to this pool"
+                                    onClick={() => onAddLiquidity(incentive)}
+                                >
+                                    <Droplets />
+                                </Button>
+                            )}
+                        </>
+                    )}
+                    <DetailsLink href={`/earn/farm/${incentive.incentiveId}?chain=${chainId}`} />
+                </>
+            }
+        />
+    )
+}
+
+/** Farms grouped by the pair they reward: pick a pair, then one of its programs. */
 export function MiningFarms({
     onStake,
     onUnstake,
     onAddLiquidity,
     onCreate,
-}: {
-    onStake: (incentive: Incentive) => void
-    onUnstake: (incentive: Incentive) => void
-    onAddLiquidity: (incentive: Incentive) => void
+    asset,
+}: FarmActions & {
     onCreate: () => void
+    /** The pair whose page is open; null lists every pair. */
+    asset: string | null
 }) {
     const chainId = useChainId()
     const { address, isConnected } = useAccount()
-    const availablePrograms = getAvailablePrograms(chainId)
-    const hasStaker = availablePrograms.length > 0
-    const programOptions: readonly { key: EarnProgram; label: string }[] = availablePrograms.map(
-        (program) => ({ key: program, label: EARN_PROGRAM_BADGE[program].label })
-    )
+    const programOptions: readonly { key: EarnProgram; label: string }[] = getAvailablePrograms(
+        chainId
+    ).map((program) => ({ key: program, label: EARN_PROGRAM_BADGE[program].label }))
     const now = useNowSeconds()
 
     const { incentives, isLoading } = useIncentives()
     const { valueByIncentiveId } = useIncentiveRewardValues(incentives)
-    const { statsByIncentiveId } = useFarmStats(incentives, valueByIncentiveId)
+    const { statsByIncentiveId, isLoading: isLoadingStats } = useFarmStats(incentives)
 
-    // An ended farm has nothing left to do for someone who neither made it nor stakes in it, and
-    // for someone still staked in it the only thing left is the reward they have not claimed.
     const { deposits, isLoading: isLoadingDeposits } = useStakerDeposits()
     const { stakes, isLoading: isLoadingStakes } = useFarmStakes(incentives, deposits)
     const myStaked = useMemo(
@@ -132,33 +209,11 @@ export function MiningFarms({
                 .map(toStakedPosition),
         [stakes, address]
     )
-    const { rewards: pendingRewards } = usePendingRewardsMultiple(myStaked)
-    const unclaimedLabel = useMemo(() => {
-        const totals = new Map<string, bigint>()
-        for (const sp of myStaked) {
-            const reward = pendingRewards.get(`${sp.tokenId.toString()}-${sp.incentiveId}`) ?? 0n
-            totals.set(sp.incentiveId, (totals.get(sp.incentiveId) ?? 0n) + reward)
-        }
-        return (incentive: Incentive) => {
-            const total = totals.get(incentive.incentiveId)
-            if (total === undefined || getFarmStatusAt(incentive, now) !== 'ended') return undefined
-            return `Unclaimed ${formatRewardAmount(total, incentive.rewardTokenInfo.decimals)} ${getDisplayToken(incentive.rewardTokenInfo).symbol}`
-        }
-    }, [myStaked, pendingRewards, now])
-    const showActions = useMemo(() => {
-        const owner = address?.toLowerCase()
-        return (incentive: Incentive) =>
-            getFarmStatusAt(incentive, now) !== 'ended' ||
-            (!!owner && incentive.refundee.toLowerCase() === owner) ||
-            unclaimedLabel(incentive) !== undefined
-    }, [address, now, unclaimedLabel])
 
-    const [view, setView] = useState<FarmView>(DEFAULT_FARM_VIEW)
     const [sort, setSort] = useState<FarmSortKey>(DEFAULT_FARM_SORT)
-    const [status, setStatus] = useState<readonly FarmStatusFilter[]>(DEFAULT_FARM_STATUSES)
+    const [status, setStatus] = useState<FarmStatusFilter>(DEFAULT_FARM_STATUS)
     const [ownership, setOwnership] = useState<readonly FarmOwnershipFilter[]>([])
     const [programFilter, setProgramFilter] = useState<readonly EarnProgram[]>([])
-    const [page, setPage] = useState(1)
     const [isConnectModalOpen, setIsConnectModalOpen] = useState(false)
 
     // Staking moves the NFT into the staker, so the wallet-held sweep alone misses every position
@@ -183,28 +238,35 @@ export function MiningFarms({
         isLoadingWallet ||
         (ownership.includes('my-staked') && (isLoadingDeposits || isLoadingStakes))
 
-    useEffect(() => {
-        setPage(1)
-    }, [view, sort, status, ownership, programFilter])
-
-    const byProgram = useMemo(
-        () =>
-            programFilter.length === 0
-                ? incentives
-                : incentives.filter((i) => programFilter.includes(i.program)),
-        [incentives, programFilter]
-    )
-
-    const visible = useMemo(() => {
+    const { groups, counts } = useMemo(() => {
         const ctx = {
             now,
             rewardValueUsd: valueByIncentiveId,
             stakedIncentiveIds,
             myPoolAddresses,
         }
-        return sortFarms(filterFarms(byProgram, { status, ownership }, ctx), sort, ctx)
+        const byProgram =
+            programFilter.length === 0
+                ? incentives
+                : incentives.filter((i) => programFilter.includes(i.program))
+        const matching = filterFarms(byProgram, { status: [], ownership }, ctx)
+        const withStatus = (key: FarmStatusFilter) =>
+            filterFarms(matching, { status: [key], ownership: [] }, ctx)
+        // On a pair's page the toggle counts that pair alone.
+        const countOf = (key: FarmStatusFilter) =>
+            withStatus(key).filter((i) => !asset || farmGroupKey(i) === asset).length
+        return {
+            groups: groupPrograms(sortFarms(withStatus(status), sort, ctx), farmGroupKey),
+            counts: {
+                active: countOf('active'),
+                upcoming: countOf('upcoming'),
+                ended: countOf('ended'),
+            },
+        }
     }, [
-        byProgram,
+        asset,
+        incentives,
+        programFilter,
         status,
         ownership,
         sort,
@@ -214,142 +276,159 @@ export function MiningFarms({
         myPoolAddresses,
     ])
 
-    const pageSize = FARM_PAGE_SIZE[view]
-    const totalPages = getTotalPages(visible.length, pageSize)
-    const safePage = clampPage(page, totalPages)
-    const pageItems = paginate(visible, safePage, pageSize)
+    /** Every action here needs a wallet; without one it opens the connect dialog instead. */
+    const withWallet =
+        <A extends unknown[]>(action: (...args: A) => void) =>
+        (...args: A) =>
+            isConnected ? action(...args) : setIsConnectModalOpen(true)
 
     const createButton = (
-        <Button
-            variant="outline"
-            onClick={() => {
-                if (!isConnected) {
-                    setIsConnectModalOpen(true)
-                    return
-                }
-                onCreate()
-            }}
-        >
+        <Button variant="outline" onClick={withWallet(onCreate)}>
             <Plus />
             Create Program
         </Button>
     )
 
-    if (!hasStaker) {
+    const filters = (
+        <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
+            <FarmStatusToggle
+                value={status}
+                options={FARM_STATUS_OPTIONS}
+                icons={STATUS_ICON}
+                counts={isLoading ? undefined : counts}
+                onChange={setStatus}
+                ariaLabel="Filter by status"
+            />
+            <div className="flex flex-wrap items-center gap-2">
+                {programOptions.length > 1 && (
+                    <FarmMultiSelectMenu
+                        value={programFilter}
+                        options={programOptions}
+                        onChange={setProgramFilter}
+                        allLabel="All Rewards"
+                        ariaLabel="Filter by reward model"
+                    />
+                )}
+                {isConnected && (
+                    <FarmMultiSelectMenu
+                        value={ownership}
+                        options={FARM_OWNERSHIP_OPTIONS}
+                        onChange={setOwnership}
+                        allLabel="All Farms"
+                        ariaLabel="Filter farms"
+                    />
+                )}
+                <FarmSelectMenu
+                    value={sort}
+                    options={FARM_SORT_OPTIONS}
+                    onChange={setSort}
+                    icon={<ArrowUpDown className="h-3.5 w-3.5 opacity-70" />}
+                    ariaLabel="Sort by"
+                />
+            </div>
+        </div>
+    )
+    const summarize = (lead: Incentive, items: readonly Incentive[]): ProgramGroupSummary => {
+        const token0 = getDisplayToken(lead.poolToken0)
+        const token1 = getDisplayToken(lead.poolToken1)
+        const ids = new Set(items.map((i) => i.incentiveId))
+        const staked = myStaked.filter((sp) => ids.has(sp.incentiveId)).length
+        return {
+            icon: (
+                <TokenIconPair
+                    src0={token0.logo}
+                    symbol0={token0.symbol}
+                    src1={token1.logo}
+                    symbol1={token1.symbol}
+                    size="md"
+                    className="shrink-0"
+                />
+            ),
+            verb: 'Farm',
+            title: `${token0.symbol} / ${token1.symbol}`,
+            count: items.length,
+            mine: staked > 0 ? `${staked} staked` : undefined,
+            rewards: uniqueTokens(items.map((i) => getDisplayToken(i.rewardTokenInfo))),
+            apr: isLoadingStats
+                ? undefined
+                : formatAprRange(items.map((i) => statsByIncentiveId[i.incentiveId]?.aprPercent)),
+        }
+    }
+    const isBusy = (isLoading && incentives.length === 0) || isLoadingOwnership
+
+    if (asset) {
+        // Read off the unfiltered list, so a pair whose farms all ended still has its page.
+        const lead = incentives.find((i) => farmGroupKey(i) === asset)
+        const items = groups.find((g) => g.key === asset)?.items ?? []
         return (
             <div className="space-y-4">
-                <h2 className="text-lg font-semibold sm:text-xl">Mining Farms</h2>
-                <EmptyState
-                    title="Not available"
-                    description="LP Mining is not available on this chain."
-                />
+                <ProgramBackLink href="/earn?tab=lp-farming" label="All pairs" />
+                {isBusy || (isLoading && !lead) ? (
+                    <ProgramGroupPageSkeleton />
+                ) : !lead ? (
+                    <EmptyState
+                        title="Pair not found"
+                        description="No farm rewards this pair on the connected network."
+                    />
+                ) : (
+                    <ProgramGroupPage
+                        summary={summarize(lead, items)}
+                        action={createButton}
+                        filters={filters}
+                        isLoadingMore={isLoading}
+                        emptyText="No farm for this pair matches these filters. Try another status above."
+                    >
+                        {items.map((incentive) => (
+                            <FarmProgramRow
+                                key={incentive.incentiveId}
+                                incentive={incentive}
+                                stats={statsByIncentiveId[incentive.incentiveId]}
+                                isLoadingStats={isLoadingStats}
+                                rewardValueUsd={valueByIncentiveId[incentive.incentiveId]}
+                                isStaked={stakedIncentiveIds.has(incentive.incentiveId)}
+                                now={now}
+                                onStake={withWallet(onStake)}
+                                onUnstake={onUnstake}
+                                onAddLiquidity={withWallet(onAddLiquidity)}
+                            />
+                        ))}
+                    </ProgramGroupPage>
+                )}
+                <ConnectModal open={isConnectModalOpen} onOpenChange={setIsConnectModalOpen} />
             </div>
         )
     }
 
-    const isBusy = isLoading || isLoadingOwnership
-
     return (
         <div className="space-y-4">
-            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                <h2 className="text-lg font-semibold sm:text-xl">Mining Farms</h2>
-                <FarmListToolbar
-                    sort={sort}
-                    onSortChange={setSort}
-                    view={view}
-                    onViewChange={setView}
-                    filters={
-                        <>
-                            {programOptions.length > 1 && (
-                                <FarmMultiSelectMenu
-                                    value={programFilter}
-                                    options={programOptions}
-                                    onChange={setProgramFilter}
-                                    allLabel="All Rewards"
-                                    ariaLabel="Filter by reward model"
-                                />
-                            )}
-                            <FarmMultiSelectMenu
-                                value={status}
-                                options={FARM_STATUS_OPTIONS}
-                                onChange={setStatus}
-                                allLabel="All Status"
-                                ariaLabel="Filter by status"
-                            />
-                            {isConnected && (
-                                <FarmMultiSelectMenu
-                                    value={ownership}
-                                    options={FARM_OWNERSHIP_OPTIONS}
-                                    onChange={setOwnership}
-                                    allLabel="All Farms"
-                                    ariaLabel="Filter farms"
-                                />
-                            )}
-                        </>
-                    }
-                >
-                    {createButton}
-                </FarmListToolbar>
+            <div className="flex items-center justify-between gap-3">
+                <h2 className="text-lg font-semibold sm:text-xl">Choose a pair to farm</h2>
+                {createButton}
             </div>
+            {filters}
 
             {isBusy ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                    {[1, 2, 3].map((i) => (
-                        <FarmCardSkeleton key={i} />
-                    ))}
-                </div>
+                <ProgramGroupSkeleton />
             ) : incentives.length === 0 ? (
                 <EmptyState
                     title="No mining farms yet"
                     description="Reward liquidity providers in any pool by funding the first farm."
                     action={createButton}
                 />
-            ) : visible.length === 0 ? (
+            ) : groups.length === 0 && !isLoading ? (
                 <EmptyState
                     {...EMPTY_FILTER_COPY[ownership.length === 1 ? ownership[0]! : 'all']}
                 />
             ) : (
-                <div className="space-y-4">
-                    {view === 'card' ? (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                            {pageItems.map((incentive) => (
-                                <MiningFarmCard
-                                    key={incentive.incentiveId}
-                                    incentive={incentive}
-                                    stats={statsByIncentiveId[incentive.incentiveId]}
-                                    onStake={onStake}
-                                    onUnstake={onUnstake}
-                                    onAddLiquidity={onAddLiquidity}
-                                    showActions={showActions(incentive)}
-                                    unclaimed={unclaimedLabel(incentive)}
-                                />
-                            ))}
-                        </div>
-                    ) : (
-                        <FarmTable
-                            incentives={pageItems}
-                            rewardValueUsd={valueByIncentiveId}
-                            statsByIncentiveId={statsByIncentiveId}
-                            now={now}
-                            onStake={onStake}
-                            onUnstake={onUnstake}
-                            onAddLiquidity={onAddLiquidity}
-                            showActions={showActions}
-                            unclaimed={unclaimedLabel}
-                            onConnect={() => setIsConnectModalOpen(true)}
+                <div className="space-y-3">
+                    {groups.map(({ key, items }) => (
+                        <ProgramGroupLink
+                            key={key}
+                            href={`/earn?tab=lp-farming&asset=${key}`}
+                            {...summarize(items[0]!, items)}
                         />
-                    )}
-                    <div className="flex flex-col items-center gap-2 sm:flex-row sm:justify-between">
-                        <p className="shrink-0 whitespace-nowrap text-xs text-muted-foreground">
-                            Showing {(safePage - 1) * pageSize + 1}–
-                            {(safePage - 1) * pageSize + pageItems.length} of {visible.length}
-                        </p>
-                        <PaginationControls
-                            currentPage={safePage}
-                            totalPages={totalPages}
-                            onPageChange={setPage}
-                        />
-                    </div>
+                    ))}
+                    {isLoading && <ProgramGroupSkeleton count={1} />}
                 </div>
             )}
             <ConnectModal open={isConnectModalOpen} onOpenChange={setIsConnectModalOpen} />

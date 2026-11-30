@@ -15,8 +15,8 @@ export const FARM_PAGE_SIZE: Record<FarmView, number> = {
 
 export const DEFAULT_FARM_SORT: FarmSortKey = 'reward-value'
 export const DEFAULT_FARM_VIEW: FarmView = 'card'
-/** Finished farms are history, so the list opens on what can still be joined. */
-export const DEFAULT_FARM_STATUSES: readonly FarmStatusFilter[] = ['active', 'upcoming']
+/** The list opens on what can be joined right now. */
+export const DEFAULT_FARM_STATUS: FarmStatusFilter = 'active'
 
 export const FARM_SORT_OPTIONS: readonly { key: FarmSortKey; label: string }[] = [
     { key: 'reward-value', label: 'Reward Value' },
