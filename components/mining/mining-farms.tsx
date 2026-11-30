@@ -119,7 +119,7 @@ export function MiningFarms({
 
     const { incentives, isLoading } = useIncentives()
     const { valueByIncentiveId } = useIncentiveRewardValues(incentives)
-    const { statsByIncentiveId } = useFarmStats(incentives, valueByIncentiveId)
+    const { statsByIncentiveId } = useFarmStats(incentives)
 
     // An ended farm has nothing left to do for someone who neither made it nor stakes in it, and
     // for someone still staked in it the only thing left is the reward they have not claimed.

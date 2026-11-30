@@ -2,6 +2,7 @@ import { formatUnits } from 'viem'
 import type { StakingPool, StakingPoolStatus, StakingPoolView } from '@/types/staking'
 
 /** `rewardRate` and `rewardPerTokenStored` are scaled by 1e36 in StakingRewards. */
+const REWARD_PRECISION_DECIMALS = 36
 export const REWARD_PRECISION = 10n ** 36n
 
 const SECONDS_PER_YEAR = 31_536_000
@@ -14,19 +15,23 @@ export function getStakingStatus(view: StakingPoolView, nowSeconds: number): Sta
 
 /** Reward tokens emitted per second, in whole units. */
 export function rewardPerSecond(view: StakingPoolView, rewardDecimals: number): number {
-    if (view.rewardRate === 0n) return 0
-    return Number(formatUnits(view.rewardRate / REWARD_PRECISION, rewardDecimals))
+    // Scaled down in one step: dividing the bigint first drops any rate under one raw unit a second,
+    // which a 6-decimal reward token is often below.
+    return Number(formatUnits(view.rewardRate, REWARD_PRECISION_DECIMALS + rewardDecimals))
 }
 
 /**
- * Annualised reward value over staked value, in percent. Needs both token prices; returns null
- * when either is unknown or nothing is staked yet (an APR against a zero stake is meaningless).
+ * Annualised reward value over staked value, in percent. Needs both token prices — unless the pool
+ * pays its own token, where the price cancels out. Null when a price is unknown or nothing is
+ * staked yet (an APR against a zero stake is meaningless).
  */
 export function getStakingApr(
     pool: StakingPool,
     prices: { stakingUsd?: number; rewardUsd?: number }
 ): number | null {
-    const { stakingUsd, rewardUsd } = prices
+    const isSameToken =
+        pool.view.stakingToken.toLowerCase() === pool.view.rewardsToken.toLowerCase()
+    const { stakingUsd, rewardUsd } = isSameToken ? { stakingUsd: 1, rewardUsd: 1 } : prices
     if (stakingUsd === undefined || rewardUsd === undefined) return null
     if (pool.view.totalSupply === 0n || pool.view.rewardRate === 0n) return null
 

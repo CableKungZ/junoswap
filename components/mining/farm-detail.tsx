@@ -59,7 +59,7 @@ export function FarmDetail({ incentiveId }: { incentiveId: string }) {
     )
     const farmList = useMemo(() => (incentive ? [incentive] : []), [incentive])
     const { valueByIncentiveId } = useIncentiveRewardValues(farmList)
-    const { statsByIncentiveId } = useFarmStats(farmList, valueByIncentiveId)
+    const { statsByIncentiveId } = useFarmStats(farmList)
 
     const { deposits, refetch: refetchDeposits } = useStakerDeposits()
     const { stakes } = useFarmStakes(farmList, deposits)

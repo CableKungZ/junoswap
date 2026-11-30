@@ -160,6 +160,9 @@ export interface Incentive extends IncentiveKey {
     program: EarnProgram
     totalRewardUnclaimed: bigint
     totalSecondsClaimedX128: bigint
+    /** juno-v3 only: the whole budget and the liquidity it is split between. */
+    totalReward?: bigint
+    stakedLiquidity?: bigint
     numberOfStakes: number
     rewardTokenInfo: Token
     poolToken0: Token

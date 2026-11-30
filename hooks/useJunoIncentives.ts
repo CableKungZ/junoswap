@@ -144,6 +144,8 @@ export function useJunoIncentives(enabled = true): {
                     // The Juno staker splits the drip between staked positions instead of tracking
                     // pool-wide liquidity-seconds, so it has no equivalent accumulator to report.
                     totalSecondsClaimedX128: 0n,
+                    totalReward: state?.[0] ?? row.reward,
+                    stakedLiquidity: state?.[3] ?? 0n,
                     numberOfStakes: Number(state?.[5] ?? 0n),
                     rewardTokenInfo,
                     poolToken0,
