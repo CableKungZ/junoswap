@@ -20,8 +20,10 @@ import {
 import { CreateEarnProgramDialog } from '@/components/earn/create-earn-program-dialog'
 import { CreateStakingPoolDialog } from '@/components/earn/create-staking-pool-dialog'
 import { MyPrograms } from '@/components/earn/my-programs'
+import { Bone, ProgramGroupSkeleton } from '@/components/earn/program-list'
 import { StakingPools } from '@/components/earn/staking-pools'
 import { EmptyState } from '@/components/ui/empty-state'
+import { useWalletReady } from '@/hooks/useWalletReady'
 import { getAvailablePrograms, getStakingRewards, type EarnProgram } from '@/lib/earn-programs'
 import { cn } from '@/lib/utils'
 import { incentiveToPoolData } from '@/services/mining/incentives'
@@ -256,13 +258,26 @@ function EarnContent() {
     )
 }
 
-export default function EarnPage() {
+function EarnSkeleton() {
     return (
-        <Suspense
-            fallback={
-                <div className="flex items-center justify-center min-h-screen">Loading...</div>
-            }
-        >
+        <div className="flex min-h-screen items-start justify-center p-4 pt-8">
+            <div className="w-full max-w-5xl space-y-4">
+                <div className="flex gap-4 border-b border-border/50 pb-4">
+                    <Bone className="h-5 w-20" />
+                    <Bone className="h-5 w-24" />
+                    <Bone className="h-5 w-28" />
+                </div>
+                <ProgramGroupSkeleton />
+            </div>
+        </div>
+    )
+}
+
+export default function EarnPage() {
+    // Which tabs exist depends on the chain, so nothing is drawn for a chain the wallet is not on.
+    if (!useWalletReady()) return <EarnSkeleton />
+    return (
+        <Suspense fallback={<EarnSkeleton />}>
             <EarnContent />
         </Suspense>
     )

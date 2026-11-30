@@ -5,6 +5,8 @@ import { useParams, useSearchParams } from 'next/navigation'
 import { useChainId, useSwitchChain } from 'wagmi'
 import { Button } from '@/components/ui/button'
 import { FarmBackLink, FarmDetail } from '@/components/mining/farm-detail'
+import { ProgramDetailSkeleton } from '@/components/earn/program-list'
+import { useWalletReady } from '@/hooks/useWalletReady'
 import { getChainMetadata } from '@/lib/wagmi'
 import { parseChainId } from '@/lib/swap-params'
 
@@ -41,6 +43,13 @@ function FarmPageContent() {
 }
 
 export default function FarmPage() {
+    // Otherwise it is looked up on the wrong chain first and flashes as missing.
+    if (!useWalletReady())
+        return (
+            <div className="mx-auto min-h-screen max-w-5xl p-4 pt-8">
+                <ProgramDetailSkeleton />
+            </div>
+        )
     return (
         <Suspense>
             <FarmPageContent />
