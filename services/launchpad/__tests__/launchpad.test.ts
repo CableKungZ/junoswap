@@ -5,6 +5,7 @@ import {
     formatTokenAmount,
     formatCompact,
     findGraduatedPool,
+    safeExternalLink,
 } from '@/services/launchpad/launchpad'
 import type { V3PoolRow } from '@/types/pools'
 
@@ -127,5 +128,21 @@ describe('findGraduatedPool', () => {
 
     it('returns undefined for an empty list', () => {
         expect(findGraduatedPool([], TOKEN, NATIVE, 10000)).toBeUndefined()
+    })
+})
+
+describe('safeExternalLink', () => {
+    it('keeps http(s) links', () => {
+        expect(safeExternalLink('https://x.com/junoswaptrade')).toBe('https://x.com/junoswaptrade')
+        expect(safeExternalLink(' http://example.com ')).toBe('http://example.com')
+    })
+
+    it('drops script-capable, relative and malformed links', () => {
+        expect(safeExternalLink('javascript:alert(1)')).toBe('')
+        expect(safeExternalLink(' JaVaScRiPt:alert(1)')).toBe('')
+        expect(safeExternalLink('data:text/html,<script>alert(1)</script>')).toBe('')
+        expect(safeExternalLink('/launchpad')).toBe('')
+        expect(safeExternalLink('x.com/foo')).toBe('')
+        expect(safeExternalLink(null)).toBe('')
     })
 })

@@ -11,6 +11,17 @@ export type RawLaunchTokenItem = Pick<
     (typeof LAUNCH_TOKEN_DETAIL_FIELDS)[number]
 >
 
+/** Creator-supplied links are untrusted: only http(s) URLs may reach an href. */
+export function safeExternalLink(url: string | null | undefined): string {
+    if (!url) return ''
+    try {
+        const { protocol } = new URL(url.trim())
+        return protocol === 'https:' || protocol === 'http:' ? url.trim() : ''
+    } catch {
+        return ''
+    }
+}
+
 export function mapLaunchTokenItem(raw: RawLaunchTokenItem, chainId: number): LaunchToken {
     const item = applyLaunchpadTokenOverride(raw, chainId)
     return {
@@ -19,10 +30,10 @@ export function mapLaunchTokenItem(raw: RawLaunchTokenItem, chainId: number): La
         symbol: item.symbol ?? '',
         logo: resolveLaunchpadLogo(item.logo),
         description: item.description ?? '',
-        link1: item.link1 ?? '',
-        link2: item.link2 ?? '',
-        link3: item.link3 ?? '',
-        link4: item.link4 ?? '',
+        link1: safeExternalLink(item.link1),
+        link2: safeExternalLink(item.link2),
+        link3: safeExternalLink(item.link3),
+        link4: safeExternalLink(item.link4),
         creator: item.creator as Address,
         createdTime: item.createdTime,
         chainId,
