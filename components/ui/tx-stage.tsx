@@ -158,7 +158,10 @@ function Side({ side }: { side: TxSide }) {
                 </span>
             )}
             <Amount side={side} />
-            <span className="whitespace-nowrap font-mono text-[10.5px] uppercase tracking-wider text-muted-foreground">
+            <span
+                title={side.kind === 'token' ? side.token.symbol : side.label}
+                className="max-w-full truncate font-mono text-[10.5px] uppercase tracking-wider text-muted-foreground"
+            >
                 {side.kind === 'token' ? side.token.symbol : side.label}
             </span>
             {side.kind === 'contract' && side.address && (

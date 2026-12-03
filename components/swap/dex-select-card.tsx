@@ -74,9 +74,9 @@ export function DexSelectCard() {
             return <span className="text-xs text-muted-foreground/50">No quote</span>
         }
         return (
-            <span className="text-xs tabular-nums text-foreground/80">
+            <span className="block truncate text-right text-xs tabular-nums text-foreground/80">
                 {formatDisplayAmount(quoteData.quote.amountOut, tokenOut.decimals)}{' '}
-                {tokenOut.symbol}
+                <span title={tokenOut.symbol}>{tokenOut.symbol}</span>
             </span>
         )
     }
@@ -128,7 +128,7 @@ export function DexSelectCard() {
                                 </span>
                                 {BEST_TAG}
                             </div>
-                            <span className="shrink-0 text-xs tabular-nums text-foreground/80">
+                            <span className="min-w-0 truncate text-xs tabular-nums text-foreground/80">
                                 {formatDisplayAmount(aggPredictedOut!, tokenOut.decimals)}{' '}
                                 {tokenOut.symbol}
                             </span>
@@ -166,7 +166,7 @@ export function DexSelectCard() {
                                         </span>
                                         {isBest ? BEST_TAG : renderDiff(dex.id)}
                                     </div>
-                                    <span className="shrink-0">{renderQuote(dex.id)}</span>
+                                    <span className="min-w-0">{renderQuote(dex.id)}</span>
                                 </div>
                             </button>
                         )

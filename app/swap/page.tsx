@@ -14,7 +14,7 @@ export default function SwapPage() {
     )
 }
 
-const PAGE = 'flex min-h-[calc(100dvh-4rem)] items-center justify-center px-4 py-8'
+const PAGE = 'flex min-h-[calc(100dvh-4rem)] items-center justify-center overflow-x-clip px-4 py-8'
 const ROW = 'flex w-full flex-col items-center gap-4 lg:flex-row lg:items-start lg:justify-center'
 const bar = (w: string, h = 'h-4') => (
     <div className={`${h} ${w} animate-pulse rounded-md bg-muted`} />

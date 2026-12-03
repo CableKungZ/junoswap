@@ -673,12 +673,22 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
     const showDetails = !!tokenIn && !!tokenOut && amountInBigInt > 0n && !isSameTokenSwap
     const detailRow = (label: string, value: ReactNode, className?: string, hint?: ReactNode) => (
         <div className="flex items-center justify-between gap-2">
-            <span className="flex items-center gap-1 text-muted-foreground">
+            <span className="flex shrink-0 items-center gap-1 text-muted-foreground">
                 {label}
                 {hint && <InfoHint content={hint} />}
             </span>
-            <span className={cn('font-medium', className)}>{value}</span>
+            <span
+                title={typeof value === 'string' ? value : undefined}
+                className={cn('min-w-0 truncate text-right font-medium', className)}
+            >
+                {value}
+            </span>
         </div>
+    )
+    const sym = (symbol: string) => (
+        <span className="max-w-[6rem] truncate" title={symbol}>
+            {symbol}
+        </span>
     )
     const detailsSection =
         showDetails && !isQuotePending ? (
@@ -710,14 +720,16 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
                                 <span className="text-muted-foreground">Rate</span>
                                 <button
                                     type="button"
-                                    className="font-medium hover:underline flex items-center gap-1"
+                                    className="flex min-w-0 items-center gap-1 font-medium hover:underline"
                                     onClick={() => setIsRateFlipped(!isRateFlipped)}
                                     title="Click to flip rate"
                                 >
-                                    {!isRateFlipped
-                                        ? `1 ${tokenIn!.symbol} = ${formatRate(amountInBigInt, tokenIn!.decimals, amountOutRaw, tokenOut!.decimals)} ${tokenOut!.symbol}`
-                                        : `1 ${tokenOut!.symbol} = ${formatRate(amountOutRaw, tokenOut!.decimals, amountInBigInt, tokenIn!.decimals)} ${tokenIn!.symbol}`}
-                                    <ArrowRightLeft className="h-3 w-3 text-muted-foreground" />
+                                    <span className="truncate">
+                                        {!isRateFlipped
+                                            ? `1 ${tokenIn!.symbol} = ${formatRate(amountInBigInt, tokenIn!.decimals, amountOutRaw, tokenOut!.decimals)} ${tokenOut!.symbol}`
+                                            : `1 ${tokenOut!.symbol} = ${formatRate(amountOutRaw, tokenOut!.decimals, amountInBigInt, tokenIn!.decimals)} ${tokenIn!.symbol}`}
+                                    </span>
+                                    <ArrowRightLeft className="h-3 w-3 shrink-0 text-muted-foreground" />
                                 </button>
                             </div>
                             {detailRow(
@@ -768,7 +780,7 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
                                         Route
                                         <InfoHint content={HINTS.route} />
                                     </span>
-                                    <div className="flex flex-col items-end gap-0.5">
+                                    <div className="flex min-w-0 flex-col items-end gap-0.5">
                                         {planLegs.map((leg, i) => (
                                             <span
                                                 key={i}
@@ -781,16 +793,14 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
                                                 )}
                                                 {leg.hops.map((h, j) => (
                                                     <Fragment key={j}>
-                                                        {j === 0 && (
-                                                            <span>{symbolOf(h.tokenIn)}</span>
-                                                        )}
+                                                        {j === 0 && sym(symbolOf(h.tokenIn))}
                                                         <span className="text-muted-foreground">
                                                             →
                                                         </span>
                                                         <span className="text-[10px] uppercase text-muted-foreground">
                                                             {h.dexId}
                                                         </span>
-                                                        <span>{symbolOf(h.tokenOut)}</span>
+                                                        sym(symbolOf(h.tokenOut))
                                                     </Fragment>
                                                 ))}
                                             </span>
@@ -804,20 +814,20 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
                                             Route
                                             <InfoHint content={HINTS.route} />
                                         </span>
-                                        <span className="font-medium flex items-center gap-1 flex-wrap justify-end">
+                                        <span className="flex min-w-0 flex-wrap items-center justify-end gap-1 font-medium">
                                             <span className="text-[10px] uppercase text-muted-foreground">
                                                 {displayRoute.dexId}
                                             </span>
                                             <span className="text-muted-foreground">•</span>
-                                            {tokenIn!.symbol}
+                                            {sym(tokenIn!.symbol)}
                                             {displayRoute.route.intermediaryTokens.map((t) => (
                                                 <Fragment key={t.address}>
                                                     <span className="text-muted-foreground">→</span>
-                                                    {t.symbol}
+                                                    {sym(t.symbol)}
                                                 </Fragment>
                                             ))}
                                             <span className="text-muted-foreground">→</span>
-                                            {tokenOut!.symbol}
+                                            {sym(tokenOut!.symbol)}
                                         </span>
                                     </div>
                                 )
@@ -848,7 +858,7 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
                 )}
                 {!isWrapUnwrap && !useAggPath && !effectiveQuote && (
                     <Card className="bg-muted/50 p-1">
-                        <CardContent className="p-3 text-xs text-center text-muted-foreground">
+                        <CardContent className="p-3 text-center text-xs text-muted-foreground [overflow-wrap:anywhere]">
                             No route found for {tokenIn!.symbol} → {tokenOut!.symbol}. Try a
                             different amount or token pair.
                         </CardContent>
@@ -1084,7 +1094,9 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
                             }
                         }}
                     >
-                        {button.label}
+                        <span className="min-w-0 truncate" title={button.label}>
+                            {button.label}
+                        </span>
                     </Button>
                 </div>
                 <ConnectModal open={isConnectModalOpen} onOpenChange={setIsConnectModalOpen} />
