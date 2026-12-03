@@ -79,7 +79,9 @@ function ImportTokenRow({ address, chainId, onImport }: ImportTokenRowProps) {
         >
             <TokenIcon src={token.logo} symbol={token.symbol} size="sm" />
             <div className="min-w-0 flex-1 text-left">
-                <div className="text-sm font-medium">{token.symbol}</div>
+                <div className="truncate text-sm font-medium" title={token.symbol}>
+                    {token.symbol}
+                </div>
                 <div className="truncate text-xs text-muted-foreground">
                     {token.name || truncateAddress(token.address)}
                 </div>
@@ -249,7 +251,9 @@ function TokenList({ tokens, selectedToken, disabledToken, onSelect }: TokenList
                                 )}
                             >
                                 <TokenIcon src={token.logo} symbol={token.symbol} size="xs" />
-                                {token.symbol}
+                                <span className="max-w-[5rem] truncate" title={token.symbol}>
+                                    {token.symbol}
+                                </span>
                             </button>
                         )
                     })}
@@ -330,7 +334,12 @@ function TokenList({ tokens, selectedToken, disabledToken, onSelect }: TokenList
                                                         : 'font-medium'
                                                 )}
                                             >
-                                                <span className="shrink-0">{token.symbol}</span>
+                                                <span
+                                                    title={token.symbol}
+                                                    className="max-w-[10rem] shrink-0 truncate"
+                                                >
+                                                    {token.symbol}
+                                                </span>
                                                 {token.name && token.name !== token.symbol && (
                                                     <span
                                                         title={token.name}
@@ -423,7 +432,12 @@ export function TokenSelect({
                     {token ? (
                         <div className="flex items-center gap-2">
                             <TokenIcon src={token.logo} symbol={token.symbol} size="xs" />
-                            <span className="font-medium">{token.symbol}</span>
+                            <span
+                                className="max-w-[6rem] truncate font-medium"
+                                title={token.symbol}
+                            >
+                                {token.symbol}
+                            </span>
                         </div>
                     ) : (
                         'Select'
