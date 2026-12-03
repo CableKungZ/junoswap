@@ -3,7 +3,7 @@
 import { useState, useRef, useEffect, useCallback } from 'react'
 import { Upload, X, ImagePlus } from 'lucide-react'
 
-const ALLOWED_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/svg+xml', 'image/webp']
+const ALLOWED_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 const MAX_FILE_SIZE = 1024 * 1024 // 1MB
 
 interface LogoUploadProps {
@@ -28,7 +28,7 @@ export function LogoUpload({ onFileSelect, compact }: LogoUploadProps) {
             setErrorMessage(null)
 
             if (!ALLOWED_TYPES.includes(file.type)) {
-                setErrorMessage('Please select an image file (PNG, JPG, GIF, SVG, or WebP).')
+                setErrorMessage('Please select an image file (PNG, JPG, GIF, or WebP).')
                 return
             }
 
@@ -77,7 +77,7 @@ export function LogoUpload({ onFileSelect, compact }: LogoUploadProps) {
                 <input
                     ref={fileInputRef}
                     type="file"
-                    accept="image/png,image/jpeg,image/gif,image/svg+xml,image/webp"
+                    accept="image/png,image/jpeg,image/gif,image/webp"
                     className="hidden"
                     onChange={handleInputChange}
                 />
@@ -128,7 +128,7 @@ export function LogoUpload({ onFileSelect, compact }: LogoUploadProps) {
             <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/png,image/jpeg,image/gif,image/svg+xml,image/webp"
+                accept="image/png,image/jpeg,image/gif,image/webp"
                 className="hidden"
                 onChange={handleInputChange}
             />
@@ -174,7 +174,7 @@ export function LogoUpload({ onFileSelect, compact }: LogoUploadProps) {
                         Drag & drop an image or click to browse
                     </p>
                     <p className="mt-1 text-[10px] text-muted-foreground/60">
-                        PNG, JPG, GIF, SVG, WebP (max 1MB)
+                        PNG, JPG, GIF, WebP (max 1MB)
                     </p>
                 </div>
             )}
