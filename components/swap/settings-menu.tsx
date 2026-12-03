@@ -5,6 +5,7 @@ import { Settings } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Switch } from '@/components/ui/switch'
 import { cn, isValidNumberInput } from '@/lib/utils'
 
 const SLIPPAGE_PRESETS = [0.1, 0.5, 1] as const
@@ -14,6 +15,8 @@ interface SettingsMenuProps {
     deadlineMinutes?: number
     onSlippageChange: (slippage: number) => void
     onDeadlineChange?: (minutes: number) => void
+    keepAmountAfterSwap?: boolean
+    onKeepAmountAfterSwapChange?: (enabled: boolean) => void
 }
 
 function isValidSlippage(value: string): boolean {
@@ -31,8 +34,11 @@ export function SettingsMenu({
     deadlineMinutes,
     onSlippageChange,
     onDeadlineChange,
+    keepAmountAfterSwap,
+    onKeepAmountAfterSwapChange,
 }: SettingsMenuProps) {
     const showDeadline = deadlineMinutes != null && onDeadlineChange != null
+    const showKeepAmount = keepAmountAfterSwap != null && onKeepAmountAfterSwapChange != null
     const [open, setOpen] = useState(false)
     const isPreset = SLIPPAGE_PRESETS.some((p) => p === slippage)
     const [slippageInput, setSlippageInput] = useState(isPreset ? '' : String(slippage))
@@ -163,6 +169,22 @@ export function SettingsMenu({
                             <span className="text-xs text-muted-foreground">min</span>
                         </div>
                     </div>
+                )}
+                {showKeepAmount && (
+                    <label className="flex cursor-pointer items-center justify-between gap-3">
+                        <span className="space-y-0.5">
+                            <span className="block text-xs text-muted-foreground">
+                                Keep amount after swap
+                            </span>
+                            <span className="block text-[11px] leading-4 text-muted-foreground/70">
+                                For buying the same amount again
+                            </span>
+                        </span>
+                        <Switch
+                            checked={keepAmountAfterSwap}
+                            onCheckedChange={onKeepAmountAfterSwapChange}
+                        />
+                    </label>
                 )}
             </PopoverContent>
         </Popover>

@@ -25,6 +25,7 @@ interface SwapStore extends SwapState {
     setDeadlineMinutes: (minutes: number) => void
     setExpertMode: (enabled: boolean) => void
     setAutoSelectBestDex: (enabled: boolean) => void
+    setKeepAmountAfterSwap: (enabled: boolean) => void
     setIsUpdatingFromUrl: (updating: boolean) => void
     setDexQuotes: (quotes: Record<DEXType, DexQuote>) => void
     setBestQuoteDex: (dexId: DEXType | null) => void
@@ -41,6 +42,7 @@ const defaultSettings: SwapSettings = {
     deadlineMinutes: 20,
     expertMode: false,
     autoSelectBestDex: true,
+    keepAmountAfterSwap: false,
 }
 
 const initialState: SwapState = {
@@ -127,12 +129,20 @@ export const useSwapStore = create<SwapStore>()(
                         },
                     })),
 
+                setKeepAmountAfterSwap: (enabled) =>
+                    set((state) => ({
+                        settings: {
+                            ...state.settings,
+                            keepAmountAfterSwap: enabled,
+                        },
+                    })),
+
+                // The typed amount stays put: amountOut is never written, so trading the two
+                // used to blank the input on every flip.
                 swapTokens: () =>
                     set((state) => ({
                         tokenIn: state.tokenOut,
                         tokenOut: state.tokenIn,
-                        amountIn: state.amountOut,
-                        amountOut: state.amountIn,
                         quote: null,
                     })),
 

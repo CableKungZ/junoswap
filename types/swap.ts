@@ -49,6 +49,8 @@ export interface SwapSettings {
     deadlineMinutes: number
     expertMode: boolean
     autoSelectBestDex: boolean
+    /** Leave the input amount in place after a successful swap, for repeat buys. */
+    keepAmountAfterSwap: boolean
 }
 
 export interface SwapState {

@@ -135,6 +135,7 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
         setSelectedDex,
         setAggRouteKind,
         setAggPredictedOut,
+        setKeepAmountAfterSwap,
     } = useSwapStore()
     const dexes = useMemo(() => getDexes(chainId), [chainId])
     const dexConfig = dexes.find((dex) => dex.dexId === selectedDex)
@@ -919,6 +920,8 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
                             deadlineMinutes={settings.deadlineMinutes}
                             onSlippageChange={setSlippage}
                             onDeadlineChange={setDeadlineMinutes}
+                            keepAmountAfterSwap={settings.keepAmountAfterSwap}
+                            onKeepAmountAfterSwapChange={setKeepAmountAfterSwap}
                         />
                     </div>
                 </div>
@@ -1094,7 +1097,7 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
                     chainId={chainId}
                     onDone={() => {
                         resetApproval()
-                        setAmountIn('')
+                        if (!settings.keepAmountAfterSwap) setAmountIn('')
                     }}
                 />
             </CardContent>
