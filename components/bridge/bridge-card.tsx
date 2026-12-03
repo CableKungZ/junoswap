@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Label } from '@/components/ui/label'
 import { Input } from '@/components/ui/input'
+import '@/lib/lifi' // LI.FI SDK config (integrator + fee + EVM provider); only the bridge needs it
 import { useBridgeStore } from '@/store/bridge-store'
 import { useTokenBalance } from '@/hooks/useTokenBalance'
 import { useBridgeQuote } from '@/hooks/useBridgeQuote'
