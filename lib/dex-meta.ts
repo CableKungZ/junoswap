@@ -2,6 +2,12 @@ interface DexMeta {
     id: string
     displayName: string
     logo?: string
+    /**
+     * V2 swap fee in bps. V2 forks hard-code it in the router's getAmountOut and quotes never
+     * report it. Measured on-chain 2026-12-04 (Ponder from its KKUB/KUSDT pair; its router has
+     * no getAmountOut).
+     */
+    v2FeeBps?: number
 }
 
 export type DEXType = string
@@ -27,18 +33,26 @@ export const DEX_REGISTRY: Record<string, DexMeta> = {
         id: 'jibswap',
         displayName: 'Jibswap',
         logo: 'https://icons.llamao.fi/icons/protocols/jibswap',
+        v2FeeBps: 30,
     },
     udonswap: {
         id: 'udonswap',
         displayName: 'UdonSwap',
         logo: 'https://icons.llamao.fi/icons/protocols/udonswap',
+        v2FeeBps: 25,
     },
     ponder: {
         id: 'ponder',
         displayName: 'Ponder Finance',
         logo: 'https://icons.llamao.fi/icons/protocols/ponder-finance',
+        v2FeeBps: 30,
     },
-    diamon: { id: 'diamon', displayName: 'Diamon Finance', logo: '/dex/diamon.png' },
+    diamon: {
+        id: 'diamon',
+        displayName: 'Diamon Finance',
+        logo: '/dex/diamon.png',
+        v2FeeBps: 30,
+    },
     pancakeswap: { id: 'pancakeswap', displayName: 'PancakeSwap V3' },
     kublerx: {
         id: 'kublerx',

@@ -6,7 +6,11 @@ import { type Address } from 'viem'
 import { getAggregatePlan } from '@coshi190/juno-moneta-sdk'
 import type { Token } from '@/types/token'
 import type { RouteQuote } from '@/types/routing'
-import { getIntermediaryTokens, MIN_AGG_IMPROVEMENT_BPS } from '@/lib/routing-config'
+import {
+    getIntermediaryTokens,
+    MIN_AGG_IMPROVEMENT_BPS,
+    QUOTE_REFRESH_MS,
+} from '@/lib/routing-config'
 
 interface UseAggregatePlanParams {
     tokenIn: Token | null
@@ -49,7 +53,8 @@ export function useAggregatePlan({
                 marginBps: MIN_AGG_IMPROVEMENT_BPS,
             }),
         enabled: isReady,
-        staleTime: 10_000,
+        staleTime: 0,
+        refetchInterval: QUOTE_REFRESH_MS,
     })
 
     return query.data ?? null

@@ -129,6 +129,17 @@ export function SettingsMenu({
                             </span>
                         </div>
                     </div>
+                    {slippage > 5 && (
+                        <p className="text-[11px] leading-4 text-amber-600 dark:text-amber-400">
+                            High slippage: bots can front-run this trade and you may get much less
+                            than quoted.
+                        </p>
+                    )}
+                    {slippage < 0.1 && (
+                        <p className="text-[11px] leading-4 text-muted-foreground">
+                            Very low slippage: the swap may fail if the price moves.
+                        </p>
+                    )}
                 </div>
                 {showDeadline && (
                     <div className="flex items-center justify-between">

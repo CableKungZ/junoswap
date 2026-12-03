@@ -1,14 +1,16 @@
 'use client'
 
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { keepPreviousData } from '@tanstack/react-query'
 import {
     useWriteContract,
     useWaitForTransactionReceipt,
     useSimulateContract,
+    useEstimateGas,
     useSendTransaction,
     type UseSimulateContractParameters,
 } from 'wagmi'
-import type { Address } from 'viem'
+import { zeroAddress, type Address } from 'viem'
 import { planSwap } from '@coshi190/juno-moneta-sdk'
 import type { Token } from '@/types/token'
 import type { DEXType } from '@/lib/dex-meta'
@@ -46,6 +48,18 @@ interface UseSwapExecutionResult {
     hash: Address | undefined
     simulationError: Error | null
     isWrapUnwrap: boolean
+    /** Gas units for the real transaction; undefined until it can be estimated (e.g. pre-approval). */
+    gasEstimate: bigint | undefined
+}
+
+/** Unix seconds, re-stamped every 30s so a plan left open never carries an expired deadline. */
+export function useDeadlineBase(): number {
+    const [now, setNow] = useState(() => Math.floor(Date.now() / 1000))
+    useEffect(() => {
+        const id = setInterval(() => setNow(Math.floor(Date.now() / 1000)), 30_000)
+        return () => clearInterval(id)
+    }, [])
+    return now
 }
 
 export function useSwapExecution({
@@ -66,6 +80,7 @@ export function useSwapExecution({
     const referrer = useReferrer()
     const activeDex = dexId ?? selectedDex
     const chainId = tokenIn.chainId
+    const deadlineBase = useDeadlineBase()
 
     const plan = useMemo<ReturnType<typeof planSwap> | null>(() => {
         if (amountIn <= 0n) return null
@@ -80,7 +95,7 @@ export function useSwapExecution({
                 amountIn,
                 amountOutMin: amountOutMinimum,
                 recipient,
-                deadline: Math.floor(Date.now() / 1000) + deadlineMinutes * 60,
+                deadline: deadlineBase + deadlineMinutes * 60,
                 path: isMultiHop ? route!.path : undefined,
                 fees: isMultiHop ? route!.fees : undefined,
                 fee,
@@ -101,6 +116,7 @@ export function useSwapExecution({
         amountOutMinimum,
         recipient,
         deadlineMinutes,
+        deadlineBase,
         fee,
         route,
         forceUnwrapNative,
@@ -114,13 +130,26 @@ export function useSwapExecution({
         args: plan?.call.args,
         value: plan?.call.value,
         chainId,
-        query: { enabled: !!plan && !skipSimulation },
+        // Keeps the last result on screen while a refreshed plan re-simulates; it is never sent.
+        query: { enabled: !!plan && !skipSimulation, placeholderData: keepPreviousData },
     }
     const {
         data: simulationData,
         isLoading: isPreparing,
+        isPlaceholderData,
         error: simulationError,
     } = useSimulateContract(simulateConfig)
+    const { data: gasEstimate } = useEstimateGas({
+        to: plan?.call.address,
+        data: plan?.data,
+        value: plan?.call.value,
+        account: recipient,
+        chainId,
+        query: {
+            enabled: !!plan && !skipSimulation && recipient !== zeroAddress,
+            placeholderData: keepPreviousData,
+        },
+    })
 
     const shouldTag = plan?.taggable ?? false
     const {
@@ -150,6 +179,7 @@ export function useSwapExecution({
             toastError('DEX config not found for this chain')
             return
         }
+        if (isPlaceholderData) return
         if (!simulationData?.request) {
             toastError(
                 (simulationError as Error) ??
@@ -172,7 +202,7 @@ export function useSwapExecution({
 
     return {
         swap: executeSwap,
-        canSwap: !!simulationData?.request,
+        canSwap: !!simulationData?.request && !isPlaceholderData,
         result: null,
         isPreparing,
         isExecuting,
@@ -182,6 +212,7 @@ export function useSwapExecution({
         error: error as Error | null,
         hash,
         simulationError: simulationError as Error | null,
+        gasEstimate,
         isWrapUnwrap: plan?.kind === 'wrap' || plan?.kind === 'unwrap',
     }
 }

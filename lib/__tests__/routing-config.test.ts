@@ -95,3 +95,14 @@ describe('percentDiff', () => {
         expect(percentDiff(100n, 0n)).toBe(0)
     })
 })
+
+describe('getIntermediaryTokens', () => {
+    it('puts priority connectors first, then the stables they do not already cover', async () => {
+        const { getIntermediaryTokens, INTERMEDIARY_TOKENS } = await import('@/lib/routing-config')
+        const cfg = INTERMEDIARY_TOKENS[96]!
+        const out = getIntermediaryTokens(96).map((a) => a.toLowerCase())
+        expect(out.slice(0, cfg.priority.length)).toEqual(cfg.priority.map((a) => a.toLowerCase()))
+        for (const s of cfg.stables) expect(out).toContain(s.toLowerCase())
+        expect(new Set(out).size).toBe(out.length)
+    })
+})

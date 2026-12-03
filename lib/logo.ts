@@ -1,3 +1,5 @@
+import IMAGE_HOSTS from './image-hosts.json'
+
 export const PINATA_GATEWAY = 'https://cmswap.mypinata.cloud/ipfs'
 
 export function resolveLaunchpadLogo(logo?: string | null): string {
@@ -18,4 +20,30 @@ export function resolveLaunchpadLogo(logo?: string | null): string {
     }
 
     return url
+}
+
+function isOptimizedHost(hostname: string): boolean {
+    return IMAGE_HOSTS.some((pattern) =>
+        pattern.startsWith('*.') ? hostname.endsWith(pattern.slice(1)) : hostname === pattern
+    )
+}
+
+/**
+ * A token logo in a form `next/image` accepts, or null to show the fallback. `next/image`
+ * throws during render on a bare relative path ("logo.png") or an unconfigured host, and
+ * logos come from token lists and user imports, so one bad entry took down the whole page.
+ */
+export function toImageSrc(logo?: string | null): { src: string; unoptimized: boolean } | null {
+    const src = resolveLaunchpadLogo(logo)
+    if (!src) return null
+    if (src.startsWith('/') && !src.startsWith('//')) return { src, unoptimized: false }
+    if (src.startsWith('data:image/')) return { src, unoptimized: true }
+    let url: URL
+    try {
+        url = new URL(src)
+    } catch {
+        return null
+    }
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null
+    return { src, unoptimized: url.protocol !== 'https:' || !isOptimizedHost(url.hostname) }
 }

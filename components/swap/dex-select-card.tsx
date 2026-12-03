@@ -5,6 +5,7 @@ import { useChainId } from 'wagmi'
 import { parseUnits } from 'viem'
 import { useSwapStore } from '@/store/swap-store'
 import { useMultiDexQuotes } from '@/hooks/useMultiDexQuotes'
+import { useDebounce } from '@/hooks/useDebounce'
 import { getDexes } from '@coshi190/juno-moneta-sdk'
 import { DEX_REGISTRY } from '@/lib/dex-meta'
 import { percentDiff } from '@/lib/routing-config'
@@ -32,14 +33,17 @@ export function DexSelectCard() {
     } = useSwapStore()
     const chainId = useChainId()
     const supportedDexs = getDexes(chainId).map((dex) => dex.dexId)
+    // Same debounce as the swap card, so both read the same quote queries instead of
+    // this one firing a fresh set per keystroke.
+    const debouncedAmountIn = useDebounce(amountIn, 500)
     const amountInBigInt = useMemo(() => {
-        if (!amountIn || !tokenIn) return 0n
+        if (!debouncedAmountIn || !tokenIn) return 0n
         try {
-            return parseUnits(amountIn, tokenIn.decimals)
+            return parseUnits(debouncedAmountIn, tokenIn.decimals)
         } catch {
             return 0n
         }
-    }, [amountIn, tokenIn])
+    }, [debouncedAmountIn, tokenIn])
     const { dexQuotes, bestQuoteDex, priceDifferences } = useMultiDexQuotes({
         tokenIn,
         tokenOut,

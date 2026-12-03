@@ -8,7 +8,7 @@ import { getV3Quotes } from '@coshi190/juno-moneta-sdk'
 import type { Token } from '@/types/token'
 import type { DEXType } from '@/lib/dex-meta'
 import type { RouteQuote, SwapRoute } from '@/types/routing'
-import { getIntermediaryTokens, MAX_HOPS } from '@/lib/routing-config'
+import { getIntermediaryTokens, MAX_HOPS, QUOTE_REFRESH_MS } from '@/lib/routing-config'
 import { getSwapAddress, getWrapOperation, findTokenByAddress } from '@/lib/tokens'
 
 interface UseUniV3MultiHopQuoteParams {
@@ -73,9 +73,11 @@ export function useUniV3MultiHopQuote({
                 amountIn,
                 connectors: getIntermediaryTokens(chainId),
                 maxHops: MAX_HOPS,
+                withPriceImpact: true,
             }),
         enabled: isReadyForQuote,
         staleTime: 0,
+        refetchInterval: QUOTE_REFRESH_MS,
     })
 
     const routes = useMemo((): RouteQuote[] => {
@@ -99,6 +101,7 @@ export function useUniV3MultiHopQuote({
                     quote: r.quote,
                     dexId: r.dexId,
                     protocolType: 'v3',
+                    priceImpact: r.priceImpact,
                 },
             ]
         })

@@ -1,8 +1,9 @@
 'use client'
 
-import { Fragment, useMemo, useEffect, useRef, useState } from 'react'
-import { useAccount, useChainId } from 'wagmi'
-import { parseUnits, zeroAddress, type Address } from 'viem'
+import { Fragment, useMemo, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useAccount, useChainId, useGasPrice, useReadContract } from 'wagmi'
+import { useIsFetching, useQueryClient, type Query } from '@tanstack/react-query'
+import { formatUnits, parseAbi, parseUnits, zeroAddress, type Address } from 'viem'
 import { getDexes } from '@coshi190/juno-moneta-sdk'
 import { getAggRouterDeployment } from '@/lib/deployments'
 import type { Token } from '@/types/token'
@@ -20,13 +21,27 @@ import { useAggregatePlan } from '@/hooks/useAggregatePlan'
 import { useTokenApproval } from '@/hooks/useTokenApproval'
 import { useOnTxSuccess } from '@/hooks/useOnTxSuccess'
 import { txPhase } from '@/lib/tx-flow'
-import { INTERMEDIARY_TOKENS } from '@/lib/routing-config'
+import { INTERMEDIARY_TOKENS, QUOTE_REFRESH_MS } from '@/lib/routing-config'
 import { TxFlowDialog, approvalStep, actionStep, type TxStep } from '@/components/ui/tx-flow-dialog'
 import { TxStageFlow } from '@/components/ui/tx-stage'
 import { useSwapUrlSync } from '@/hooks/useSwapUrlSync'
 import { useChainTokens } from '@/hooks/useChainTokens'
 import { calculateMinOutput } from '@/services/dex/slippage'
 import { defaultFeeTier } from '@/lib/liquidity-helpers'
+import { useTokenPriceMap } from '@/hooks/useTokenPriceMap'
+import { getExplorerTxUrl } from '@/lib/explorer'
+import { formatTvl } from '@/lib/format'
+import {
+    formatRate,
+    getSwapButtonState,
+    idealOutFromImpact,
+    priceImpactAgainst,
+    priceImpactLevel,
+    routeLpFeePercent,
+    spendableAmount,
+} from '@/lib/swap-ui'
+import { DEX_REGISTRY } from '@/lib/dex-meta'
+import type { RouteQuote as RouteQuoteT } from '@/types/routing'
 import {
     formatBalance,
     formatTokenAmount,
@@ -34,17 +49,56 @@ import {
     getDefaultPairTokens,
     isSameToken,
     getWrapOperation,
+    getSwapAddress,
 } from '@/lib/tokens'
 import { ConnectModal } from '@/components/web3/connect-modal'
 import { toastError } from '@/lib/toast'
 import type { RouteQuote } from '@/types/routing'
+import { InfoHint } from '@/components/ui/hint'
 import { TokenSelect } from './token-select'
 import { SettingsMenu } from './settings-menu'
-import { ArrowDownUp, ArrowRightLeft, CandlestickChart } from 'lucide-react'
+import {
+    AlertTriangle,
+    ArrowDownUp,
+    ArrowRightLeft,
+    CandlestickChart,
+    RefreshCw,
+} from 'lucide-react'
 import { toast } from 'sonner'
 import { isValidNumberInput, cn } from '@/lib/utils'
-import { getChainMetadata, isNativeToken, shouldSkipUnwrap } from '@/lib/wagmi'
+import { isNativeToken, shouldSkipUnwrap } from '@/lib/wagmi'
 import { useKkubUnwrap } from '@/hooks/useKkubUnwrap'
+
+const FEE_BPS_ABI = parseAbi(['function feeBps() view returns (uint16)'])
+const QUOTE_QUERY_KEYS = new Set([
+    'v3-quotes',
+    'v2-quotes',
+    'v3-multihop-quotes',
+    'v2-multihop-quotes',
+    'aggregate-plan',
+])
+const isQuoteQuery = (q: Query) => QUOTE_QUERY_KEYS.has(q.queryKey[0] as string)
+
+const HINTS = {
+    minReceived:
+        'The least you will get after slippage. If the price moves further, the swap reverts and only gas is spent.',
+    slippage:
+        'How far the price may move against you before the swap cancels. Change it in settings.',
+    priceImpact:
+        "How much this trade moves the pool price, set by its size against the pool's liquidity.",
+    lpFee: 'Paid to the liquidity providers of the pool. Already included in the quote.',
+    frontendFee: 'Junoswap adds no fee on top. You pay only the pool fee and network gas.',
+    route: 'The pools this swap passes through. Auto picks the best output across DEXes.',
+    gas: 'Estimated network gas for this transaction at the current gas price. A first-time token approval costs extra.',
+}
+
+// Stable empty list: the reference plan below must only search cross-dex paths (see there).
+const NO_ROUTES: RouteQuoteT[] = []
+
+function formatUsd(usd: number | null): string | null {
+    if (usd === null || !Number.isFinite(usd)) return null
+    return usd > 0 && usd < 0.01 ? '<$0.01' : formatTvl(usd)
+}
 
 interface SwapCardProps {
     tokens?: Token[]
@@ -169,7 +223,6 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
         quote,
         isLoading: isQuoteLoading,
         isError,
-        error,
         fee: quoteFee,
         priceImpact,
     } = selectedDexQuote
@@ -199,20 +252,7 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
             prevIsLoadingRef.current = isQuoteLoading
             setIsLoading(isQuoteLoading)
         }
-
-        if (isError && error && !isQuoteLoading && !effectiveQuote && amountInBigInt > 0n) {
-            toastError(error, 'Failed to get quote')
-        }
-    }, [
-        effectiveQuote,
-        isQuoteLoading,
-        isError,
-        error,
-        tokenOut,
-        setQuote,
-        setIsLoading,
-        amountInBigInt,
-    ])
+    }, [effectiveQuote, isQuoteLoading, tokenOut, setQuote, setIsLoading])
     const isSameTokenSwap = isSameToken(tokenIn, tokenOut)
     const aggEligible =
         getAggRouterDeployment(chainId) !== undefined && !isWrapUnwrap && settings.autoSelectBestDex
@@ -231,8 +271,10 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
     const liveUseAgg = aggEligible && !!agg?.beatsSingle
     const [pinnedUseAgg, setPinnedUseAgg] = useState<boolean | null>(null)
     const useAggPath = (pinnedUseAgg ?? liveUseAgg) && !!aggPlan
+    const [impactAcked, setImpactAcked] = useState(false)
     useEffect(() => {
         setPinnedUseAgg(null)
+        setImpactAcked(false)
     }, [amountInBigInt, tokenIn?.address, tokenOut?.address, chainId])
     const amountOutMinimum = useMemo(() => {
         if (useAggPath && aggPlan && tokenOut) {
@@ -315,6 +357,7 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
         isError: swapIsError,
         error: swapError,
         hash: swapHash,
+        gasEstimate: txGasEstimate,
     } = useAggPath ? aggSwap : dexSwap
     const isNativeOutput = !!tokenOut && isNativeToken(tokenOut.address as Address)
     const skipUnwrap = (!!isNativeOutput || isKubUnwrapDirect) && shouldSkipUnwrap(chainId)
@@ -344,10 +387,7 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
         skipUnwrap ? isUnwrapSuccess : isSuccess,
         skipUnwrap ? unwrapHash : swapHash,
         (finalHash) => {
-            const meta = getChainMetadata(chainId)
-            const explorerUrl = meta?.explorer
-                ? `${meta.explorer}/tx/${finalHash}`
-                : `https://etherscan.io/tx/${finalHash}`
+            const explorerUrl = getExplorerTxUrl(chainId, finalHash)
             toast.success(isKubUnwrapDirect ? 'Unwrap successful!' : 'Swap successful!', {
                 action: {
                     label: 'View Transaction',
@@ -501,20 +541,165 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
             )
         }
     }
-    const handleSwapTokens = () => {
-        swapTokens()
+    const { data: gasPrice } = useGasPrice({ chainId })
+    const handlePercent = (percent: number) => {
+        if (!tokenIn) return
+        const isNativeIn = isNativeToken(tokenIn.address as Address)
+        const amount = spendableAmount(balanceInValue, percent, isNativeIn, gasPrice)
+        setAmountIn(amount > 0n ? formatTokenAmount(amount, tokenIn.decimals) : '')
     }
-    const handleMaxAmount = () => {
-        if (tokenIn && balanceInValue > 0n) {
-            setAmountIn(formatTokenAmount(balanceInValue, tokenIn.decimals))
+    // Picking the token already on the other side flips the pair instead of being refused.
+    const selectSide = (side: 'in' | 'out') => (picked: Token) => {
+        const other = side === 'in' ? tokenOut : tokenIn
+        if (other && other.address.toLowerCase() === picked.address.toLowerCase()) {
+            swapTokens()
+            return
         }
+        if (side === 'in') setTokenIn(picked)
+        else setTokenOut(picked)
     }
+
+    const isTyping = amountIn !== debouncedAmountIn
+    const isQuotePending = isQuoteLoading || (isTyping && amountIn !== '')
+    const amountOutRaw =
+        useAggPath && aggPlan ? aggPlan.predictedNetOut : (effectiveQuote?.amountOut ?? null)
+
+    const { priceMap } = useTokenPriceMap(chainId)
+    const usdValue = (token: Token | null, amount: bigint | null): number | null => {
+        if (!token || amount === null || amount <= 0n) return null
+        const price = priceMap.get(getSwapAddress(token.address as Address, chainId).toLowerCase())
+        return price ? Number(formatUnits(amount, token.decimals)) * price : null
+    }
+    const usdIn = formatUsd(usdValue(tokenIn, amountInBigInt))
+    const usdOut = formatUsd(usdValue(tokenOut, amountOutRaw))
+
+    // Aggregate routes split and cross DEXes, so no pool reports their impact. Measure it like
+    // the SDK does for single routes: against the best marginal price available. Single routes'
+    // marginal prices come back out of their own impact figures; cross-dex paths need a 1/1000
+    // reference plan. That plan gets no routes on purpose — the split search ranks against the
+    // routes' full-size quotes, which would make every 1/1000 split lose — and a split can't
+    // beat its own two routes' marginal prices anyway.
+    const refAmountIn = amountInBigInt / 1000n
+    const aggRef = useAggregatePlan({
+        tokenIn,
+        tokenOut,
+        amountIn: refAmountIn,
+        allRoutes: NO_ROUTES,
+        enabled: useAggPath && refAmountIn > 0n,
+    })
+    const aggImpact = useMemo(() => {
+        if (!useAggPath || !aggPlan) return undefined
+        const fromRoutes = [...allRoutes, ...Object.values(dexQuotes)].map((r) =>
+            r.quote && r.priceImpact !== undefined
+                ? idealOutFromImpact(r.quote.amountOut, r.priceImpact)
+                : null
+        )
+        const fromCrossDex =
+            aggRef && refAmountIn > 0n
+                ? (aggRef.plan.predictedNetOut * amountInBigInt) / refAmountIn
+                : null
+        return priceImpactAgainst(aggPlan.predictedNetOut, [...fromRoutes, fromCrossDex])
+    }, [useAggPath, aggPlan, allRoutes, dexQuotes, aggRef, refAmountIn, amountInBigInt])
+    const shownImpact = useAggPath ? aggImpact : priceImpact
+    const lpFeePct =
+        displayRoute && !useAggPath
+            ? routeLpFeePercent(
+                  displayRoute.protocolType,
+                  displayRoute.route.path.length - 1,
+                  displayRoute.route.fees,
+                  DEX_REGISTRY[displayRoute.dexId]?.v2FeeBps
+              )
+            : undefined
+    const impact = priceImpactLevel(shownImpact)
+
+    // Real transaction estimate when it can be simulated; before an approval it can't, so fall
+    // back to the quoter's figure for the swap itself.
+    const gasUnits = txGasEstimate ?? effectiveQuote?.gasEstimate
+    const nativeToken = tokens.find((t) => isNativeToken(t.address as Address)) ?? null
+    const gasCost = gasUnits && gasPrice ? gasUnits * gasPrice : null
+    const gasRow =
+        gasCost !== null && nativeToken
+            ? `≈ ${formatBalance(gasCost, nativeToken.decimals)} ${nativeToken.symbol}${
+                  formatUsd(usdValue(nativeToken, gasCost))
+                      ? ` (${formatUsd(usdValue(nativeToken, gasCost))})`
+                      : ''
+              }`
+            : null
+
+    const aggRouterAddress = getAggRouterDeployment(chainId)?.address
+    const { data: aggFeeBps } = useReadContract({
+        address: aggRouterAddress,
+        abi: FEE_BPS_ABI,
+        functionName: 'feeBps',
+        chainId,
+        query: { enabled: !!aggRouterAddress && useAggPath, staleTime: 5 * 60_000 },
+    })
+    // Direct DEX swaps go straight to the DEX router; only the aggregator could take a cut.
+    const frontendFeeBps = useAggPath ? aggFeeBps : 0
+
+    const queryClient = useQueryClient()
+    const isRefreshingQuote = useIsFetching({ predicate: isQuoteQuery }) > 0
+    const refreshQuote = () => queryClient.invalidateQueries({ predicate: isQuoteQuery })
+
+    const button = getSwapButtonState({
+        isConnected,
+        hasTokens: !!tokenIn && !!tokenOut,
+        isSameToken: isSameTokenSwap,
+        amountIn: amountInBigInt,
+        balance: balanceInValue,
+        isQuotePending,
+        hasQuote: !!effectiveQuote || useAggPath,
+        wrapOp: wrapOp ?? null,
+        isKubUnwrapDirect,
+        unwrap: {
+            isApproving: isApprovingUnwrap,
+            isConfirmingApproval: isConfirmingUnwrapApproval,
+            isWithdrawing,
+            isConfirmingWithdraw,
+            isUnwrapping,
+        },
+        needsApproval: needsApprovalCheck,
+        isApproving,
+        isConfirmingApproval: !!isConfirmingApproval,
+        isPreparing,
+        isExecuting,
+        isConfirmingSwap: !!isConfirmingSwap,
+        impact,
+        impactAcked,
+        symbolIn: tokenIn?.symbol ?? 'Token',
+        symbolOut: tokenOut?.symbol ?? 'Token',
+    })
+    const showDetails = !!tokenIn && !!tokenOut && amountInBigInt > 0n && !isSameTokenSwap
+    const detailRow = (label: string, value: ReactNode, className?: string, hint?: ReactNode) => (
+        <div className="flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1 text-muted-foreground">
+                {label}
+                {hint && <InfoHint content={hint} />}
+            </span>
+            <span className={cn('font-medium', className)}>{value}</span>
+        </div>
+    )
     return (
         <Card>
             <CardContent className="p-0">
                 <div className="flex items-center justify-between px-6 pt-4">
                     <h2 className="text-base font-semibold">Swap</h2>
                     <div className="flex items-center gap-1">
+                        {showDetails && !isWrapUnwrap && (
+                            <Button
+                                variant="ghost"
+                                size="icon"
+                                aria-label="Refresh quote"
+                                title={`Refresh quote (auto every ${QUOTE_REFRESH_MS / 60_000} min)`}
+                                className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                                onClick={refreshQuote}
+                                disabled={isRefreshingQuote}
+                            >
+                                <RefreshCw
+                                    className={cn('h-4 w-4', isRefreshingQuote && 'animate-spin')}
+                                />
+                            </Button>
+                        )}
                         {onToggleChart && (
                             <Button
                                 variant="ghost"
@@ -541,19 +726,31 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
                     </div>
                 </div>
                 <div className="space-y-2 px-6 pb-6 pt-3">
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2">
                         <Label htmlFor="amount-in">From</Label>
-                        <span
-                            className="text-xs text-muted-foreground cursor-pointer hover:underline"
-                            onClick={handleMaxAmount}
-                        >
-                            Balance:{' '}
-                            {tokenIn
-                                ? isLoadingBalanceIn
-                                    ? '...'
-                                    : formatBalance(balanceInValue, tokenIn.decimals)
-                                : '0'}
-                        </span>
+                        <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                            <span>
+                                Balance:{' '}
+                                {tokenIn
+                                    ? isLoadingBalanceIn
+                                        ? '...'
+                                        : formatBalance(balanceInValue, tokenIn.decimals)
+                                    : '0'}
+                            </span>
+                            {isConnected &&
+                                tokenIn &&
+                                balanceInValue > 0n &&
+                                ([25, 50, 100] as const).map((p) => (
+                                    <button
+                                        key={p}
+                                        type="button"
+                                        onClick={() => handlePercent(p)}
+                                        className="rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium text-foreground/80 transition-colors hover:bg-accent hover:text-foreground"
+                                    >
+                                        {p === 100 ? 'MAX' : `${p}%`}
+                                    </button>
+                                ))}
+                        </div>
                     </div>
                     <div className="flex gap-2">
                         <Input
@@ -561,7 +758,6 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
                             type="text"
                             placeholder="0"
                             className="flex-1 h-10 text-2xl font-medium md:text-2xl p-0"
-                            autoFocus
                             autoComplete="off"
                             inputMode="decimal"
                             pattern="^[0-9]*\.?[0-9]*$"
@@ -573,21 +769,18 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
                                 }
                             }}
                         />
-                        <TokenSelect
-                            token={tokenIn}
-                            tokens={tokens}
-                            disabledToken={tokenOut}
-                            onSelect={setTokenIn}
-                        />
+                        <TokenSelect token={tokenIn} tokens={tokens} onSelect={selectSide('in')} />
                     </div>
+                    <div className="h-4 text-xs text-muted-foreground">{usdIn}</div>
                 </div>
                 <div className="relative flex items-center justify-center py-1">
                     <div className="absolute inset-x-0 top-1/2 h-px bg-border" />
                     <Button
                         variant="ghost"
                         size="icon"
-                        className="relative z-10 h-8 w-8 rounded-full border bg-background"
-                        onClick={handleSwapTokens}
+                        aria-label="Switch tokens"
+                        className="relative z-10 h-8 w-8 rounded-full border bg-background transition-transform hover:rotate-180"
+                        onClick={swapTokens}
                         disabled={!tokenIn || !tokenOut}
                     >
                         <ArrowDownUp className="h-4 w-4" />
@@ -606,212 +799,216 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
                         </span>
                     </div>
                     <div className="flex gap-2">
-                        <Input
-                            id="amount-out"
-                            type="text"
-                            placeholder="0"
-                            className="flex-1 h-10 text-2xl font-medium md:text-2xl p-0"
-                            readOnly
-                            autoComplete="off"
-                            value={displayAmountOut}
-                        />
+                        {isQuotePending && showDetails ? (
+                            <div className="flex h-10 flex-1 items-center" aria-busy="true">
+                                <div className="h-7 w-36 animate-pulse rounded-md bg-muted" />
+                            </div>
+                        ) : (
+                            <Input
+                                id="amount-out"
+                                type="text"
+                                placeholder="0"
+                                className="flex-1 h-10 text-2xl font-medium md:text-2xl p-0"
+                                readOnly
+                                autoComplete="off"
+                                value={displayAmountOut}
+                            />
+                        )}
                         <TokenSelect
                             token={tokenOut}
                             tokens={tokens}
-                            disabledToken={tokenIn}
-                            onSelect={setTokenOut}
+                            onSelect={selectSide('out')}
                         />
+                    </div>
+                    <div className="h-4 text-xs text-muted-foreground">
+                        {!isQuotePending && usdOut}
                     </div>
                 </div>
                 <div className="space-y-4 p-6 pt-0">
-                    {tokenIn &&
-                        tokenOut &&
-                        !isQuoteLoading &&
-                        (effectiveQuote || (useAggPath && aggPlan)) && (
-                            <Card className="bg-muted/50 p-1">
-                                <CardContent className="space-y-1 p-3 text-xs">
-                                    {isWrapUnwrap && (
-                                        <>
-                                            <div className="flex justify-between">
-                                                <span className="text-muted-foreground">
-                                                    Operation
-                                                </span>
-                                                <span className="font-semibold">
-                                                    {wrapOperation === 'wrap'
-                                                        ? `Wrap ${tokenOut.symbol}`
-                                                        : `Unwrap ${tokenIn.symbol}`}
-                                                </span>
-                                            </div>
-                                            <div className="flex justify-between">
-                                                <span className="text-muted-foreground">Rate</span>
-                                                <span className="font-semibold">1:1</span>
-                                            </div>
-                                        </>
+                    {showDetails && isQuotePending && !isWrapUnwrap && (
+                        <Card className="bg-muted/50 p-1" aria-busy="true">
+                            <CardContent className="space-y-2 p-3">
+                                {[0, 1, 2, 3].map((i) => (
+                                    <div key={i} className="flex justify-between">
+                                        <div className="h-3 w-20 animate-pulse rounded bg-muted" />
+                                        <div className="h-3 w-28 animate-pulse rounded bg-muted" />
+                                    </div>
+                                ))}
+                            </CardContent>
+                        </Card>
+                    )}
+                    {showDetails && !isQuotePending && isWrapUnwrap && (
+                        <Card className="bg-muted/50 p-1">
+                            <CardContent className="space-y-1 p-3 text-xs">
+                                {detailRow(
+                                    'Operation',
+                                    wrapOperation === 'wrap'
+                                        ? `Wrap ${tokenOut!.symbol}`
+                                        : `Unwrap ${tokenIn!.symbol}`
+                                )}
+                                {detailRow('Rate', '1:1')}
+                                {detailRow(
+                                    'Frontend Fee',
+                                    'No Fee',
+                                    'text-positive',
+                                    HINTS.frontendFee
+                                )}
+                                {gasRow && detailRow('Network Fee', gasRow, undefined, HINTS.gas)}
+                            </CardContent>
+                        </Card>
+                    )}
+                    {showDetails && !isQuotePending && !isWrapUnwrap && amountOutRaw !== null && (
+                        <Card className="bg-muted/50 p-1">
+                            <CardContent className="space-y-1 p-3 text-xs">
+                                <div className="flex justify-between">
+                                    <span className="text-muted-foreground">Rate</span>
+                                    <button
+                                        type="button"
+                                        className="font-medium hover:underline flex items-center gap-1"
+                                        onClick={() => setIsRateFlipped(!isRateFlipped)}
+                                        title="Click to flip rate"
+                                    >
+                                        {!isRateFlipped
+                                            ? `1 ${tokenIn!.symbol} = ${formatRate(amountInBigInt, tokenIn!.decimals, amountOutRaw, tokenOut!.decimals)} ${tokenOut!.symbol}`
+                                            : `1 ${tokenOut!.symbol} = ${formatRate(amountOutRaw, tokenOut!.decimals, amountInBigInt, tokenIn!.decimals)} ${tokenIn!.symbol}`}
+                                        <ArrowRightLeft className="h-3 w-3 text-muted-foreground" />
+                                    </button>
+                                </div>
+                                {detailRow(
+                                    'Min. Received',
+                                    `${formatDisplayAmount(amountOutMinimum, tokenOut!.decimals)} ${tokenOut!.symbol}`,
+                                    undefined,
+                                    HINTS.minReceived
+                                )}
+                                {detailRow(
+                                    'Max Slippage',
+                                    `${settings.slippage}%`,
+                                    undefined,
+                                    HINTS.slippage
+                                )}
+                                {shownImpact !== undefined &&
+                                    detailRow(
+                                        'Price Impact',
+                                        `${shownImpact < 0.01 ? '<0.01' : shownImpact.toFixed(2)}%`,
+                                        cn(
+                                            impact === 'warn' &&
+                                                'text-amber-600 dark:text-amber-400',
+                                            impact === 'block' && 'text-negative'
+                                        ),
+                                        HINTS.priceImpact
                                     )}
-                                    {!isWrapUnwrap && (
-                                        <>
-                                            <div className="flex justify-between">
-                                                <span className="text-muted-foreground">Rate</span>
+                                {lpFeePct !== undefined &&
+                                    detailRow(
+                                        'LP Fee',
+                                        `${lpFeePct.toFixed(2)}%`,
+                                        undefined,
+                                        HINTS.lpFee
+                                    )}
+                                {detailRow(
+                                    'Frontend Fee',
+                                    frontendFeeBps === undefined
+                                        ? '...'
+                                        : frontendFeeBps === 0
+                                          ? 'No Fee'
+                                          : `${(frontendFeeBps / 100).toFixed(2)}%`,
+                                    frontendFeeBps === 0 ? 'text-positive' : undefined,
+                                    HINTS.frontendFee
+                                )}
+                                {gasRow && detailRow('Network Fee', gasRow, undefined, HINTS.gas)}
+                                {planLegs ? (
+                                    <div className="flex justify-between items-start gap-2">
+                                        <span className="flex items-center gap-1 text-muted-foreground">
+                                            Route
+                                            <InfoHint content={HINTS.route} />
+                                        </span>
+                                        <div className="flex flex-col items-end gap-0.5">
+                                            {planLegs.map((leg, i) => (
                                                 <span
-                                                    className="font-medium cursor-pointer hover:underline flex items-center gap-1"
-                                                    onClick={() => setIsRateFlipped(!isRateFlipped)}
-                                                    title="Click to flip rate"
+                                                    key={i}
+                                                    className="font-medium flex items-center gap-1 flex-wrap justify-end text-xs"
                                                 >
-                                                    {!isRateFlipped ? (
-                                                        <>
-                                                            1 {tokenIn.symbol} ={' '}
-                                                            {amountIn && parseFloat(amountIn) > 0
-                                                                ? (
-                                                                      parseFloat(displayAmountOut) /
-                                                                      parseFloat(amountIn)
-                                                                  ).toFixed(6)
-                                                                : '0'}{' '}
-                                                            {tokenOut.symbol}
-                                                        </>
-                                                    ) : (
-                                                        <>
-                                                            1 {tokenOut.symbol} ={' '}
-                                                            {displayAmountOut &&
-                                                            parseFloat(displayAmountOut) > 0
-                                                                ? (
-                                                                      parseFloat(amountIn) /
-                                                                      parseFloat(displayAmountOut)
-                                                                  ).toFixed(6)
-                                                                : '0'}{' '}
-                                                            {tokenIn.symbol}
-                                                        </>
-                                                    )}
-                                                    <ArrowRightLeft className="h-3 w-3 text-muted-foreground" />
-                                                </span>
-                                            </div>
-                                            <div className="flex justify-between">
-                                                <span className="text-muted-foreground">
-                                                    Min. Received
-                                                </span>
-                                                <span className="font-medium">
-                                                    {formatDisplayAmount(
-                                                        amountOutMinimum,
-                                                        tokenOut.decimals
-                                                    )}{' '}
-                                                    {tokenOut.symbol}
-                                                </span>
-                                            </div>
-                                            {effectiveQuote && !useAggPath && (
-                                                <div className="flex justify-between">
-                                                    <span className="text-muted-foreground">
-                                                        Fee
-                                                    </span>
-                                                    <span className="font-medium">
-                                                        {(fee / 10000).toFixed(2)}%
-                                                    </span>
-                                                </div>
-                                            )}
-                                            {priceImpact !== undefined && !useAggPath && (
-                                                <div className="flex justify-between items-center">
-                                                    <span className="text-muted-foreground">
-                                                        Price Impact
-                                                    </span>
-                                                    <span
-                                                        className={cn(
-                                                            'font-medium',
-                                                            priceImpact >= 5 && 'text-negative'
-                                                        )}
-                                                    >
-                                                        {priceImpact < 0.01
-                                                            ? '<0.01'
-                                                            : priceImpact.toFixed(2)}
-                                                        %
-                                                    </span>
-                                                </div>
-                                            )}
-                                            {planLegs ? (
-                                                <div className="flex justify-between items-start gap-2">
-                                                    <span className="text-muted-foreground">
-                                                        Route
-                                                    </span>
-                                                    <div className="flex flex-col items-end gap-0.5">
-                                                        {planLegs.map((leg, i) => (
-                                                            <span
-                                                                key={i}
-                                                                className="font-medium flex items-center gap-1 flex-wrap justify-end text-xs"
-                                                            >
-                                                                {planLegs.length > 1 && (
-                                                                    <span className="text-muted-foreground">
-                                                                        {leg.percent}%
-                                                                    </span>
-                                                                )}
-                                                                {leg.hops.map((h, j) => (
-                                                                    <Fragment key={j}>
-                                                                        {j === 0 && (
-                                                                            <span>
-                                                                                {symbolOf(
-                                                                                    h.tokenIn
-                                                                                )}
-                                                                            </span>
-                                                                        )}
-                                                                        <span className="text-muted-foreground">
-                                                                            →
-                                                                        </span>
-                                                                        <span className="text-[10px] uppercase text-muted-foreground">
-                                                                            {h.dexId}
-                                                                        </span>
-                                                                        <span>
-                                                                            {symbolOf(h.tokenOut)}
-                                                                        </span>
-                                                                    </Fragment>
-                                                                ))}
-                                                            </span>
-                                                        ))}
-                                                    </div>
-                                                </div>
-                                            ) : (
-                                                displayRoute && (
-                                                    <div className="flex justify-between items-center gap-2">
+                                                    {planLegs.length > 1 && (
                                                         <span className="text-muted-foreground">
-                                                            Route
+                                                            {leg.percent}%
                                                         </span>
-                                                        <span className="font-medium flex items-center gap-1 flex-wrap justify-end">
-                                                            <span className="text-[10px] uppercase text-muted-foreground">
-                                                                {displayRoute.dexId}
-                                                            </span>
-                                                            <span className="text-muted-foreground">
-                                                                •
-                                                            </span>
-                                                            {tokenIn?.symbol}
-                                                            {displayRoute.route.intermediaryTokens.map(
-                                                                (t) => (
-                                                                    <Fragment key={t.address}>
-                                                                        <span className="text-muted-foreground">
-                                                                            →
-                                                                        </span>
-                                                                        {t.symbol}
-                                                                    </Fragment>
-                                                                )
+                                                    )}
+                                                    {leg.hops.map((h, j) => (
+                                                        <Fragment key={j}>
+                                                            {j === 0 && (
+                                                                <span>{symbolOf(h.tokenIn)}</span>
                                                             )}
                                                             <span className="text-muted-foreground">
                                                                 →
                                                             </span>
-                                                            {tokenOut?.symbol}
+                                                            <span className="text-[10px] uppercase text-muted-foreground">
+                                                                {h.dexId}
+                                                            </span>
+                                                            <span>{symbolOf(h.tokenOut)}</span>
+                                                        </Fragment>
+                                                    ))}
+                                                </span>
+                                            ))}
+                                        </div>
+                                    </div>
+                                ) : (
+                                    displayRoute && (
+                                        <div className="flex justify-between items-center gap-2">
+                                            <span className="flex items-center gap-1 text-muted-foreground">
+                                                Route
+                                                <InfoHint content={HINTS.route} />
+                                            </span>
+                                            <span className="font-medium flex items-center gap-1 flex-wrap justify-end">
+                                                <span className="text-[10px] uppercase text-muted-foreground">
+                                                    {displayRoute.dexId}
+                                                </span>
+                                                <span className="text-muted-foreground">•</span>
+                                                {tokenIn!.symbol}
+                                                {displayRoute.route.intermediaryTokens.map((t) => (
+                                                    <Fragment key={t.address}>
+                                                        <span className="text-muted-foreground">
+                                                            →
                                                         </span>
-                                                    </div>
-                                                )
-                                            )}
-                                        </>
-                                    )}
-                                </CardContent>
-                            </Card>
-                        )}
-                    {!isWrapUnwrap &&
-                        !isSameTokenSwap &&
-                        tokenIn &&
-                        tokenOut &&
-                        amountInBigInt > 0n &&
+                                                        {t.symbol}
+                                                    </Fragment>
+                                                ))}
+                                                <span className="text-muted-foreground">→</span>
+                                                {tokenOut!.symbol}
+                                            </span>
+                                        </div>
+                                    )
+                                )}
+                            </CardContent>
+                        </Card>
+                    )}
+                    {showDetails && !isQuotePending && impact === 'block' && (
+                        <div className="space-y-2 rounded-lg border border-negative/40 bg-negative/10 p-3 text-xs">
+                            <div className="flex items-start gap-2 text-negative">
+                                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                                <span>
+                                    Price impact is {shownImpact!.toFixed(2)}%. This trade moves the
+                                    pool price a lot and you may lose a large part of its value. Try
+                                    a smaller amount.
+                                </span>
+                            </div>
+                            <label className="flex cursor-pointer items-center gap-2 text-foreground">
+                                <input
+                                    type="checkbox"
+                                    checked={impactAcked}
+                                    onChange={(e) => setImpactAcked(e.target.checked)}
+                                    className="h-3.5 w-3.5 accent-[hsl(var(--negative))]"
+                                />
+                                I understand and want to swap anyway
+                            </label>
+                        </div>
+                    )}
+                    {showDetails &&
+                        !isWrapUnwrap &&
+                        !isQuotePending &&
                         !useAggPath &&
-                        !effectiveQuote &&
-                        !isQuoteLoading && (
+                        !effectiveQuote && (
                             <Card className="bg-muted/50 p-1">
                                 <CardContent className="p-3 text-xs text-center text-muted-foreground">
-                                    No route found for {tokenIn.symbol} → {tokenOut.symbol}. Try a
+                                    No route found for {tokenIn!.symbol} → {tokenOut!.symbol}. Try a
                                     different amount or token pair.
                                 </CardContent>
                             </Card>
@@ -819,23 +1016,8 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
                     <Button
                         className="w-full"
                         size="lg"
-                        disabled={
-                            !tokenIn ||
-                            !tokenOut ||
-                            isQuoteLoading ||
-                            isSameTokenSwap ||
-                            (!isWrapUnwrap &&
-                                amountInBigInt > 0n &&
-                                !effectiveQuote &&
-                                !useAggPath) ||
-                            (isKubUnwrapDirect
-                                ? isUnwrapping
-                                : (isPreparing && !needsApprovalCheck) ||
-                                  isExecuting ||
-                                  (needsApprovalCheck && (isApproving || isConfirmingApproval))) ||
-                            (amountInBigInt > 0n && amountInBigInt > balanceInValue) ||
-                            (!isKubUnwrapDirect && isUnwrapping)
-                        }
+                        variant={button.danger ? 'destructive' : 'default'}
+                        disabled={button.disabled}
                         onClick={() => {
                             if (!isConnected) {
                                 setIsConnectModalOpen(true)
@@ -856,63 +1038,7 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
                             }
                         }}
                     >
-                        {!isConnected
-                            ? 'Connect Wallet'
-                            : isSameTokenSwap
-                              ? 'Select Different Tokens'
-                              : amountInBigInt > 0n && amountInBigInt > balanceInValue
-                                ? 'Insufficient Balance'
-                                : isWrapUnwrap
-                                  ? wrapOperation === 'unwrap' && isKubUnwrapDirect
-                                      ? isApprovingUnwrap
-                                          ? 'Approving KKUB...'
-                                          : isConfirmingUnwrapApproval
-                                            ? 'Confirming Approval...'
-                                            : isWithdrawing
-                                              ? 'Withdrawing KKUB...'
-                                              : isConfirmingWithdraw
-                                                ? 'Confirming...'
-                                                : isUnwrapSuccess
-                                                  ? 'Unwrapped!'
-                                                  : 'Unwrap KKUB'
-                                      : isPreparing
-                                        ? 'Simulating...'
-                                        : isExecuting
-                                          ? wrapOperation === 'wrap'
-                                              ? 'Wrapping...'
-                                              : 'Unwrapping...'
-                                          : isConfirmingSwap
-                                            ? 'Confirming...'
-                                            : wrapOperation === 'wrap'
-                                              ? `Wrap ${tokenOut?.symbol}`
-                                              : `Unwrap ${tokenIn?.symbol}`
-                                  : isUnwrapping
-                                    ? isApprovingUnwrap
-                                        ? 'Approving KKUB...'
-                                        : isConfirmingUnwrapApproval
-                                          ? 'Confirming Approval...'
-                                          : isWithdrawing
-                                            ? 'Withdrawing KKUB...'
-                                            : isConfirmingWithdraw
-                                              ? 'Confirming...'
-                                              : 'Unwrapping...'
-                                    : needsApprovalCheck
-                                      ? isApproving
-                                          ? 'Approving...'
-                                          : isConfirmingApproval
-                                            ? 'Confirming...'
-                                            : `Approve ${tokenIn?.symbol || 'Token'}`
-                                      : isPreparing
-                                        ? 'Simulating...'
-                                        : isExecuting
-                                          ? 'Swapping...'
-                                          : isConfirmingSwap
-                                            ? 'Confirming...'
-                                            : isQuoteLoading
-                                              ? 'Fetching Quote...'
-                                              : tokenIn && tokenOut
-                                                ? 'Swap'
-                                                : 'Select Tokens'}
+                        {button.label}
                     </Button>
                 </div>
                 <ConnectModal open={isConnectModalOpen} onOpenChange={setIsConnectModalOpen} />
