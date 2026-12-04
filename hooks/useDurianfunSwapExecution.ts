@@ -13,6 +13,8 @@ import { maxUint256, zeroAddress, type Address } from 'viem'
 import { durianfunMarketAbi, durianfunErc20Abi } from '@/services/launchpad/durianfun'
 import { calculateMinOutput } from '@/services/dex/slippage'
 import { useSwapStore } from '@/store/swap-store'
+import { useReferrer } from '@/hooks/useReferrer'
+import { DURIANFUN_TRACKING, trackingSuffix } from '@/lib/tracking'
 
 interface UseDurianfunSwapExecutionParams {
     side: 'buy' | 'sell'
@@ -62,6 +64,7 @@ export function useDurianfunSwapExecution({
     const slippageBps = Math.round(settings.slippage * 100)
     const { address } = useAccount()
     const publicClient = usePublicClient({ chainId })
+    const userReferrer = useReferrer()
 
     const { data: allowance = 0n, refetch: refetchAllowance } = useReadContract({
         address: tokenAddr ?? undefined,
@@ -148,6 +151,7 @@ export function useDurianfunSwapExecution({
             ? [minOut, address ?? zeroAddress, referrer, deadline]
             : [amount, minOut, address ?? zeroAddress, referrer, deadline],
         value: isBuy ? amount : undefined,
+        dataSuffix: DURIANFUN_TRACKING ? trackingSuffix(userReferrer) : undefined,
         chainId,
         query: {
             enabled:

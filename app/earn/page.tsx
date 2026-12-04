@@ -137,6 +137,7 @@ function EarnContent() {
                                 <TabsTrigger
                                     key={t.value}
                                     value={t.value}
+                                    data-guide={`earn-tab-${t.value}`}
                                     className={cn(
                                         'shrink-0 whitespace-nowrap rounded-none border-b-2 border-transparent px-0 pb-3 text-sm sm:px-1 sm:text-base data-[state=active]:border-primary',
                                         // Pinned, so it stays reachable when the tabs scroll on a phone.

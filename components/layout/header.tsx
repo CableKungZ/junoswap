@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation'
 import { useAccount } from 'wagmi'
 import { ConnectButton } from '@/components/web3/connect-button'
 import { NetworkSwitcher } from '@/components/web3/network-switcher'
+import { WhatsNew, useUnseenChangelog } from '@/components/layout/whats-new'
 import {
     NavigationMenu,
     NavigationMenuItem,
@@ -74,6 +75,15 @@ const socialLinks = [
     },
 ]
 
+function NewDot({ className = '' }: { className?: string }) {
+    return (
+        <span
+            aria-label="New"
+            className={`absolute h-1.5 w-1.5 rounded-full bg-primary ${className}`}
+        />
+    )
+}
+
 const NAV_ICON_CLASS =
     'h-[min(5.4vw,21px)] w-[min(5.4vw,21px)] text-[#FF3131] transition-[filter,transform] duration-300 ' +
     'group-hover:-translate-y-0.5 group-hover:[filter:drop-shadow(0_0_7px_rgba(255,49,49,0.75))] ' +
@@ -84,6 +94,9 @@ export function Header() {
     const pathname = usePathname()
     const { address } = useAccount()
     const isLanding = pathname === '/'
+    const unseen = useUnseenChangelog()
+    const hasNew = (href: string) =>
+        unseen.some((e) => e.tour?.some((t) => t.href.split('?')[0] === href))
 
     const navHref = (href: string) =>
         href === '/portfolio' && address ? `/portfolio?address=${address}` : href
@@ -167,6 +180,9 @@ export function Header() {
                                                     }`}
                                                 >
                                                     {link.label}
+                                                    {hasNew(link.href) && (
+                                                        <NewDot className="right-2 top-1.5" />
+                                                    )}
                                                 </Link>
                                             </NavigationMenuLink>
                                         </NavigationMenuItem>
@@ -206,6 +222,7 @@ export function Header() {
                     <div className="flex-1" />
 
                     <div className="flex items-center gap-2">
+                        <WhatsNew />
                         <NetworkSwitcher />
                         <ConnectButton />
                     </div>
@@ -220,24 +237,30 @@ export function Header() {
                         <Link
                             key={link.href}
                             href={navHref(link.href)}
-                            className={`group flex min-w-0 flex-col items-center justify-center gap-[min(1.4vw,6px)] py-[min(2.4vw,10px)] text-[min(2.9vw,11px)] font-medium transition-colors ${
+                            className={`group relative flex min-w-0 flex-col items-center justify-center gap-[min(1.4vw,6px)] py-[min(2.4vw,10px)] text-[min(2.9vw,11px)] font-medium transition-colors ${
                                 isActive ? 'text-foreground' : 'text-muted-foreground'
                             }`}
                         >
                             <Icon className={NAV_ICON_CLASS} />
+                            {hasNew(link.href) && (
+                                <NewDot className="left-[calc(50%+10px)] top-1" />
+                            )}
                             <span className="max-w-full truncate">{link.label}</span>
                         </Link>
                     )
                 })}
                 <Sheet open={isMobileMenuOpen} onOpenChange={setIsMobileMenuOpen}>
                     <SheetTrigger
-                        className={`group flex min-w-0 flex-col items-center justify-center gap-[min(1.4vw,6px)] py-[min(2.4vw,10px)] text-[min(2.9vw,11px)] font-medium outline-none transition-colors ${
+                        className={`group relative flex min-w-0 flex-col items-center justify-center gap-[min(1.4vw,6px)] py-[min(2.4vw,10px)] text-[min(2.9vw,11px)] font-medium outline-none transition-colors ${
                             moreActive || isMobileMenuOpen
                                 ? 'text-foreground'
                                 : 'text-muted-foreground'
                         }`}
                     >
                         <LayoutGrid className={NAV_ICON_CLASS} />
+                        {moreNav.some((l) => hasNew(l.href)) && (
+                            <NewDot className="left-[calc(50%+10px)] top-1" />
+                        )}
                         <span className="max-w-full truncate">More</span>
                     </SheetTrigger>
                     <SheetContent

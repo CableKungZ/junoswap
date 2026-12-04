@@ -1,8 +1,11 @@
+import { Suspense } from 'react'
 import type { Metadata } from 'next'
 import { Inter } from 'next/font/google'
 import './globals.css'
 import { Providers } from './providers'
 import { Header } from '@/components/layout/header'
+import { GuideTour } from '@/components/layout/guide-tour'
+import { WhatsNewPrompt } from '@/components/layout/whats-new'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 
@@ -52,6 +55,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                         <main className="pb-[calc(min(18vw,71px)+env(safe-area-inset-bottom))] xl:pb-0">
                             {children}
                         </main>
+                        <Suspense>
+                            <GuideTour />
+                        </Suspense>
+                        <WhatsNewPrompt />
                         <Toaster />
                     </TooltipProvider>
                 </Providers>

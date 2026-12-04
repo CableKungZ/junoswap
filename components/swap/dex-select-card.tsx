@@ -4,6 +4,7 @@ import { useMemo, useEffect } from 'react'
 import { useChainId } from 'wagmi'
 import { parseUnits } from 'viem'
 import { useSwapStore } from '@/store/swap-store'
+import { useTourStore } from '@/store/tour-store'
 import { useMultiDexQuotes } from '@/hooks/useMultiDexQuotes'
 import { useDebounce } from '@/hooks/useDebounce'
 import { useStablecoinAlternatives } from '@/hooks/useStablecoinAlternatives'
@@ -22,7 +23,88 @@ const BEST_TAG = (
     </span>
 )
 
+const STABLE_TAG =
+    'shrink-0 rounded bg-amber-500/15 px-1 text-[11px] font-medium text-amber-600 dark:text-amber-400'
+
+/**
+ * Live quotes for 1 KUB to USDT on KUB mainnet (2026-12-05), so the "What's new" tour can show
+ * "Any stablecoin" at once: only Kublerx has a USDT route, the rest quote KUSDT instead.
+ */
+const SAMPLE_ROUTES = [
+    { dex: 'Junoswap', out: '0.436214', alt: 'KUSDT' },
+    { dex: 'UdonSwap', out: '0.437898', alt: 'KUSDT' },
+    { dex: 'Ponder Finance', out: '0.437882', alt: 'KUSDT' },
+    { dex: 'Diamon Finance', out: '0.425255', alt: 'KUSDT' },
+    {
+        dex: 'Kublerx',
+        best: true,
+        selected: true,
+        out: '0.437254',
+        symbol: 'USDT',
+        better: ['0.440116', 'USDC.e', '+0.65%'],
+    },
+] as const
+
+function SampleRoutes() {
+    return (
+        <Card data-guide="swap-routes">
+            <CardContent className="p-4">
+                <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium text-muted-foreground">Route</span>
+                    <span className="rounded border border-border px-1.5 text-[10px] font-medium uppercase text-muted-foreground">
+                        Sample · 1 KUB → USDT
+                    </span>
+                </div>
+                <div className="mb-2 mt-2 h-px bg-border/60" />
+                <div className="space-y-1">
+                    {SAMPLE_ROUTES.map((r) => (
+                        <div key={r.dex}>
+                            <div
+                                className={cn(
+                                    'flex items-center justify-between gap-2 rounded-lg px-2.5 py-2',
+                                    'selected' in r &&
+                                        'bg-muted/50 ring-1 ring-inset ring-positive/30'
+                                )}
+                            >
+                                <div className="flex shrink-0 items-center gap-1.5">
+                                    <span
+                                        className={cn(
+                                            'text-xs',
+                                            'selected' in r
+                                                ? 'font-medium text-foreground'
+                                                : 'text-muted-foreground'
+                                        )}
+                                    >
+                                        {r.dex}
+                                    </span>
+                                    {'best' in r && BEST_TAG}
+                                </div>
+                                <span className="flex items-center justify-end gap-1 text-xs tabular-nums text-foreground/80">
+                                    {r.out}
+                                    {'alt' in r ? (
+                                        <span className={STABLE_TAG}>{r.alt}</span>
+                                    ) : (
+                                        <span>{r.symbol}</span>
+                                    )}
+                                </span>
+                            </div>
+                            {'better' in r && (
+                                <div className="flex justify-end gap-1 px-2.5 text-[11px] tabular-nums text-muted-foreground">
+                                    or {r.better[0]}
+                                    <span className={STABLE_TAG}>{r.better[1]}</span>
+                                    <span className="text-positive">({r.better[2]})</span>
+                                </div>
+                            )}
+                        </div>
+                    ))}
+                </div>
+            </CardContent>
+        </Card>
+    )
+}
+
 export function DexSelectCard() {
+    const showSample = useTourStore((s) => !!s.steps[s.index]?.demo?.sampleRoutes)
     const {
         selectedDex,
         setSelectedDex,
@@ -84,6 +166,7 @@ export function DexSelectCard() {
     const availableDexs = Object.values(DEX_REGISTRY).filter((dex) =>
         supportedDexs.includes(dex.id)
     )
+    if (showSample) return <SampleRoutes />
     if (!DEX_REGISTRY[selectedDex]) {
         return null
     }
@@ -131,7 +214,7 @@ export function DexSelectCard() {
         )
     }
     return (
-        <Card>
+        <Card data-guide="swap-routes">
             <CardContent className="p-4">
                 <div className="flex items-center justify-between">
                     <span className="text-xs font-medium text-muted-foreground">Route</span>
