@@ -14,16 +14,6 @@ export function priceImpactLevel(impact: number | undefined): PriceImpactLevel {
 }
 
 /**
- * What `amountOut` would have been at the route's marginal price, recovered from the SDK's
- * impact figure (it measures impact against a 1/1000-size quote). Bps rounding bounds the error.
- */
-export function idealOutFromImpact(amountOut: bigint, impactPct: number): bigint | null {
-    const bps = Math.round(impactPct * 100)
-    if (bps < 0 || bps >= 10000) return null
-    return (amountOut * 10000n) / BigInt(10000 - bps)
-}
-
-/**
  * Impact of `amountOut` against the best marginal price among `idealOuts` (each one the full
  * input at some route's marginal price) — how an aggregate route gets a figure at all, since
  * its legs split and cross DEXes and no single pool's price describes it.

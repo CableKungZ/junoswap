@@ -129,12 +129,6 @@ describe('getSwapButtonState', () => {
 })
 
 describe('aggregate price impact', () => {
-    it('recovers the marginal-price output from a route impact', async () => {
-        const { idealOutFromImpact } = await import('@/lib/swap-ui')
-        expect(idealOutFromImpact(9000n, 10)).toBe(10000n)
-        expect(idealOutFromImpact(9000n, 100)).toBeNull()
-    })
-
     it('measures against the best reference and never goes negative', async () => {
         const { priceImpactAgainst } = await import('@/lib/swap-ui')
         expect(priceImpactAgainst(9000n, [9500n, 10000n, null])).toBe(10)

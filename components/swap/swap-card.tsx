@@ -17,7 +17,7 @@ import { useMultiDexQuotes } from '@/hooks/useMultiDexQuotes'
 import { useDebounce } from '@/hooks/useDebounce'
 import { useSwapExecution } from '@/hooks/useSwapExecution'
 import { useAggRouterSwapExecution } from '@/hooks/useAggRouterSwapExecution'
-import { useAggregatePlan } from '@/hooks/useAggregatePlan'
+import { useAggregatePlan, useAggregateReferenceOut } from '@/hooks/useAggregatePlan'
 import { useStablecoinAlternatives } from '@/hooks/useStablecoinAlternatives'
 import { useTokenApproval } from '@/hooks/useTokenApproval'
 import { useOnTxSuccess } from '@/hooks/useOnTxSuccess'
@@ -35,7 +35,6 @@ import { formatTvl } from '@/lib/format'
 import {
     formatRate,
     getSwapButtonState,
-    idealOutFromImpact,
     priceImpactAgainst,
     priceImpactLevel,
     routeLpFeePercent,
@@ -44,7 +43,6 @@ import {
     type SwapButtonInput,
 } from '@/lib/swap-ui'
 import { DEX_REGISTRY } from '@/lib/dex-meta'
-import type { RouteQuote as RouteQuoteT } from '@/types/routing'
 import {
     formatBalance,
     formatTokenAmount,
@@ -98,7 +96,6 @@ const HINTS = {
 }
 
 // Stable empty list: the reference plan below must only search cross-dex paths (see there).
-const NO_ROUTES: RouteQuoteT[] = []
 
 function formatUsd(usd: number | null): string | null {
     if (usd === null || !Number.isFinite(usd)) return null
@@ -605,32 +602,15 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
     const usdOut = formatUsd(usdValue(tokenOut, amountOutRaw))
 
     // Aggregate routes split and cross DEXes, so no pool reports their impact. Measure it like
-    // the SDK does for single routes: against the best marginal price available. Single routes'
-    // marginal prices come back out of their own impact figures; cross-dex paths need a 1/1000
-    // reference plan. That plan gets no routes on purpose — the split search ranks against the
-    // routes' full-size quotes, which would make every 1/1000 split lose — and a split can't
-    // beat its own two routes' marginal prices anyway.
-    const refAmountIn = amountInBigInt / 1000n
-    const aggRef = useAggregatePlan({
-        tokenIn,
-        tokenOut,
-        amountIn: refAmountIn,
-        allRoutes: NO_ROUTES,
-        enabled: useAggPath && refAmountIn > 0n,
-    })
+    // the SDK does for single routes, against the same pools at 1/1000 size. Only the trade's own
+    // pools: a pool elsewhere can hold a sliver at a stale price that only a dust-sized reference
+    // reaches (a near-empty Junoswap pool made a 1 USDT -> 0.9988 KUSDT swap read 20.6%).
+    const aggRef = useAggregateReferenceOut(useAggPath ? aggPlan : null, chainId)
     const aggImpact = useMemo(() => {
-        if (!useAggPath || !aggPlan) return undefined
-        const fromRoutes = [...allRoutes, ...Object.values(dexQuotes)].map((r) =>
-            r.quote && r.priceImpact !== undefined
-                ? idealOutFromImpact(r.quote.amountOut, r.priceImpact)
-                : null
-        )
-        const fromCrossDex =
-            aggRef && refAmountIn > 0n
-                ? (aggRef.plan.predictedNetOut * amountInBigInt) / refAmountIn
-                : null
-        return priceImpactAgainst(aggPlan.predictedNetOut, [...fromRoutes, fromCrossDex])
-    }, [useAggPath, aggPlan, allRoutes, dexQuotes, aggRef, refAmountIn, amountInBigInt])
+        if (!useAggPath || !aggPlan || !aggRef || aggRef.amountIn === 0n) return undefined
+        const ideal = (aggRef.amountOut * amountInBigInt) / aggRef.amountIn
+        return priceImpactAgainst(aggPlan.predictedNetOut, [ideal])
+    }, [useAggPath, aggPlan, aggRef, amountInBigInt])
     const shownImpact = useAggPath ? aggImpact : priceImpact
     const lpFeePct =
         displayRoute && !useAggPath
@@ -872,7 +852,7 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
                                     {detailRow(
                                         'Price impact',
                                         shownImpact === undefined
-                                            ? useAggPath && !aggRef
+                                            ? useAggPath && aggRef === undefined
                                                 ? '...'
                                                 : '—'
                                             : `${shownImpact < 0.01 ? '<0.01' : shownImpact.toFixed(2)}%`,
