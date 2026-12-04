@@ -1151,14 +1151,39 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
                             {stale.details}
                         </div>
                     ) : isQuotePending && showDetails && !isWrapUnwrap ? (
+                        // Same shape as the details card: summary line, plus the rows when expanded.
                         <Card className="bg-muted/50 p-1" aria-busy="true">
-                            <CardContent className="space-y-1 p-3">
-                                {Array.from({ length: 8 }, (_, i) => (
-                                    <div key={i} className="flex h-4 items-center justify-between">
-                                        <div className="h-3 w-20 animate-pulse rounded bg-muted" />
-                                        <div className="h-3 w-28 animate-pulse rounded bg-muted" />
+                            <CardContent className="p-3">
+                                <div className="flex h-4 items-center justify-between">
+                                    <div className="h-3 w-36 animate-pulse rounded bg-muted" />
+                                    <div className="flex items-center gap-2">
+                                        <div className="h-3 w-12 animate-pulse rounded bg-muted" />
+                                        <ChevronDown
+                                            className={cn(
+                                                'h-3.5 w-3.5 text-muted-foreground/50',
+                                                showMore && 'rotate-180'
+                                            )}
+                                        />
                                     </div>
-                                ))}
+                                </div>
+                                {showMore && (
+                                    <div className="mt-2 space-y-1 border-t border-border/60 pt-2">
+                                        {['w-32', 'w-16', 'w-36', 'w-28', 'w-32'].map((w, i) => (
+                                            <div
+                                                key={i}
+                                                className="flex h-4 items-center justify-between"
+                                            >
+                                                <div className="h-3 w-20 animate-pulse rounded bg-muted" />
+                                                <div
+                                                    className={cn(
+                                                        'h-3 animate-pulse rounded bg-muted',
+                                                        w
+                                                    )}
+                                                />
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
                             </CardContent>
                         </Card>
                     ) : (
