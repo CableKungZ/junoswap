@@ -1279,9 +1279,9 @@ export function StakingPools({
     }
 
     const createButton = (
-        <Button variant="outline" onClick={onCreate}>
+        <Button variant="outline" aria-label="Create Program" onClick={onCreate}>
             <Plus />
-            Create Program
+            Create<span className="hidden sm:inline"> Program</span>
         </Button>
     )
 

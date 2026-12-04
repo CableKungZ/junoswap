@@ -266,9 +266,9 @@ export function MiningFarms({
             isConnected ? action(...args) : setIsConnectModalOpen(true)
 
     const createButton = (
-        <Button variant="outline" onClick={withWallet(onCreate)}>
+        <Button variant="outline" aria-label="Create Program" onClick={withWallet(onCreate)}>
             <Plus />
-            Create Program
+            Create<span className="hidden sm:inline"> Program</span>
         </Button>
     )
 
