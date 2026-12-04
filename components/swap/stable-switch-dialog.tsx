@@ -83,7 +83,7 @@ export function StableSwitchDialog({
                         altWins
                     )}
                     {row(
-                        mine,
+                        `${mine} (current)`,
                         currentOut ? formatDisplayAmount(currentOut, current.decimals) : 'No route',
                         !altWins
                     )}
