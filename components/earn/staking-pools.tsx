@@ -30,15 +30,23 @@ import {
     type ProgramGroupSummary,
     type ProgramMetric,
 } from '@/components/earn/program-list'
+import { FARM_STATUS_ICON, FarmStatusToggle } from '@/components/mining/farm-list-toolbar'
 import { StakingCreatorPanel } from '@/components/earn/staking-creator-panel'
 import { useOnTxSuccess } from '@/hooks/useOnTxSuccess'
 import { useNowSeconds } from '@/hooks/useNowSeconds'
 import { useTokenPriceMap } from '@/hooks/useTokenPriceMap'
 import { getStakingRewards } from '@/lib/earn-programs'
-import { clampPage, getTotalPages, paginate } from '@/services/mining/farm-list'
+import {
+    DEFAULT_FARM_STATUS,
+    FARM_STATUS_OPTIONS,
+    clampPage,
+    getTotalPages,
+    paginate,
+} from '@/services/mining/farm-list'
 import {
     formatAprRange,
     groupPrograms,
+    notRunningNote,
     stakingGroupKey,
     uniqueTokens,
 } from '@/services/earn/program-groups'
@@ -68,7 +76,8 @@ import { toastError, toastSuccess } from '@/lib/toast'
 import { txPhase } from '@/lib/tx-flow'
 import { TxFlowDialog, actionStep, type TxStep } from '@/components/ui/tx-flow-dialog'
 import { TxStageFlow, TxStageRecord } from '@/components/ui/tx-stage'
-import type { StakingPool, StakingPoolFilter, StakingPoolStatus } from '@/types/staking'
+import type { FarmStatusFilter } from '@/types/earn'
+import type { StakingPool, StakingPoolStatus } from '@/types/staking'
 import type { Token } from '@/types/token'
 
 const SECONDS_PER_DAY = 86_400
@@ -78,14 +87,9 @@ function min(a: bigint, b: bigint): bigint {
     return a < b ? a : b
 }
 
-const FILTERS: { value: StakingPoolFilter; label: string }[] = [
-    { value: 'available', label: 'Available' },
-    { value: 'all', label: 'All' },
-]
-
 const STATUS_LABEL: Record<StakingPoolStatus, string> = {
-    active: 'Active',
-    pending: 'Upcoming',
+    active: 'Running',
+    pending: 'Scheduled',
     ended: 'Ended',
     closed: 'Closed',
 }
@@ -1241,7 +1245,7 @@ export function StakingPools({
     const { pools, isLoading } = useStakingPools()
     const aprOf = useStakingAprOf()
     const { actions, dialogs } = useStakingDialogs(pools)
-    const [filter, setFilter] = useState<StakingPoolFilter>('available')
+    const [filter, setFilter] = useState<FarmStatusFilter>(DEFAULT_FARM_STATUS)
 
     const groups = useMemo(
         () =>
@@ -1254,16 +1258,20 @@ export function StakingPools({
 
     const summarize = (token: Token, items: readonly StakingPool[]): ProgramGroupSummary => {
         const staked = items.reduce((sum, p) => sum + p.user.balance, 0n)
+        const scheduled = filterStakingPools(items, 'upcoming', now)
+        const ended = filterStakingPools(items, 'ended', now)
+        const open = items.filter((p) => !ended.includes(p))
         return {
             icon: <TokenIcon src={token.logo} symbol={token.symbol} size="md" />,
             verb: 'Stake',
             title: token.symbol,
             count: items.length,
+            note: filter === 'all' ? notRunningNote(scheduled.length, ended.length) : undefined,
             mine:
                 staked > 0n
                     ? `${formatBalance(staked, token.decimals)} ${token.symbol} staked`
                     : undefined,
-            rewards: uniqueTokens(items.map((p) => p.rewardTokenInfo)),
+            rewards: uniqueTokens((open.length > 0 ? open : items).map((p) => p.rewardTokenInfo)),
             apr: items.some((p) => aprOf(p, now) === undefined)
                 ? undefined
                 : formatAprRange(items.map((p) => aprOf(p, now))),
@@ -1276,33 +1284,13 @@ export function StakingPools({
             Create Program
         </Button>
     )
-    const toolbar = (
-        <div className="flex flex-wrap items-center gap-2">
-            <div className="flex rounded-xl bg-muted/30 p-1">
-                {FILTERS.map((f) => (
-                    <button
-                        key={f.value}
-                        type="button"
-                        aria-pressed={filter === f.value}
-                        onClick={() => setFilter(f.value)}
-                        className={`rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
-                            filter === f.value
-                                ? 'bg-background text-foreground'
-                                : 'text-muted-foreground hover:text-foreground'
-                        }`}
-                    >
-                        {f.label}
-                    </button>
-                ))}
-            </div>
-            {createButton}
-        </div>
-    )
 
     if (asset) {
         // Read off the unfiltered list, so a token whose programs all ended still has its page.
         const token = pools.find((p) => stakingGroupKey(p) === asset)?.stakingTokenInfo
         const items = groups.find((g) => g.key === asset)?.items ?? []
+        const countOf = (key: FarmStatusFilter) =>
+            filterStakingPools(pools, key, now).filter((p) => stakingGroupKey(p) === asset).length
         return (
             <div className="space-y-4">
                 <ProgramBackLink href="/earn?tab=token-staking" label="All tokens" />
@@ -1316,8 +1304,23 @@ export function StakingPools({
                 ) : (
                     <ProgramGroupPage
                         summary={summarize(token, items)}
-                        action={toolbar}
-                        emptyText="Every program for this token has ended. Switch to All to see them."
+                        action={createButton}
+                        filters={
+                            <FarmStatusToggle
+                                value={filter}
+                                options={FARM_STATUS_OPTIONS}
+                                icons={FARM_STATUS_ICON}
+                                counts={{
+                                    all: countOf('all'),
+                                    active: countOf('active'),
+                                    upcoming: countOf('upcoming'),
+                                    ended: countOf('ended'),
+                                }}
+                                onChange={setFilter}
+                                ariaLabel="Filter by status"
+                            />
+                        }
+                        emptyText="No program for this token matches this filter. Try another status above."
                     >
                         {items.map((pool) => (
                             <StakingProgramRow
@@ -1337,21 +1340,17 @@ export function StakingPools({
 
     return (
         <div className="space-y-4">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center justify-between gap-3">
                 <h2 className="text-lg font-semibold sm:text-xl">Choose a token to stake</h2>
-                {toolbar}
+                {createButton}
             </div>
             {isLoading ? (
                 <ProgramGroupSkeleton />
-            ) : groups.length === 0 ? (
+            ) : pools.length === 0 ? (
                 <EmptyState
-                    title={pools.length === 0 ? 'No staking pools yet' : 'Nothing to stake in'}
-                    description={
-                        pools.length === 0
-                            ? 'Open the first pool: pick a token to stake, a reward and a schedule.'
-                            : 'Every program here has ended. Switch to All to see them.'
-                    }
-                    action={pools.length === 0 ? createButton : undefined}
+                    title="No staking pools yet"
+                    description="Open the first pool: pick a token to stake, a reward and a schedule."
+                    action={createButton}
                 />
             ) : (
                 <div className="space-y-3">

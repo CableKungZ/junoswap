@@ -14,6 +14,8 @@ export interface ProgramGroupSummary {
     verb: 'Stake' | 'Farm'
     title: string
     count: number
+    /** How many of them are not running, e.g. "2 ended". */
+    note?: string
     /** What the viewer already has in this asset, e.g. "120 KKUB staked". */
     mine?: string
     rewards: readonly Token[]
@@ -21,7 +23,16 @@ export interface ProgramGroupSummary {
     apr: string | undefined
 }
 
-function SummaryContent({ icon, verb, title, count, mine, rewards, apr }: ProgramGroupSummary) {
+function SummaryContent({
+    icon,
+    verb,
+    title,
+    count,
+    note,
+    mine,
+    rewards,
+    apr,
+}: ProgramGroupSummary) {
     return (
         <>
             {icon}
@@ -31,6 +42,7 @@ function SummaryContent({ icon, verb, title, count, mine, rewards, apr }: Progra
                 </span>
                 <span className="block truncate text-sm font-normal text-muted-foreground">
                     {count} program{count === 1 ? '' : 's'}
+                    {note && ` (${note})`}
                     {mine && <span className="text-positive">, {mine}</span>}
                 </span>
             </span>

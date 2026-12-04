@@ -39,6 +39,13 @@ export function uniqueTokens(tokens: readonly Token[]): Token[] {
     return [...new Map(tokens.map((t) => [t.address.toLowerCase(), t])).values()]
 }
 
+/** "1 scheduled, 2 ended"; empty when every program is running. */
+export function notRunningNote(scheduled: number, ended: number): string {
+    return [scheduled && `${scheduled} scheduled`, ended && `${ended} ended`]
+        .filter(Boolean)
+        .join(', ')
+}
+
 /** "12.4% – 88.0%". Programs without an APR yet are left out rather than read as 0%. */
 export function formatAprRange(aprs: readonly (number | null | undefined)[]): string {
     const known = aprs.filter((apr): apr is number => apr != null && Number.isFinite(apr))

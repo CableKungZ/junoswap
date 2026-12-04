@@ -3,7 +3,7 @@
 import { EARN_PROGRAM_BADGE, getAvailablePrograms, type EarnProgram } from '@/lib/earn-programs'
 import { useMemo, useState } from 'react'
 import { useAccount, useChainId } from 'wagmi'
-import { ArrowUpDown, CirclePlay, Clock, Droplets, Flag, Plus, type LucideIcon } from 'lucide-react'
+import { ArrowUpDown, Droplets, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { TokenIconPair } from '@/components/ui/token-icon'
@@ -20,7 +20,12 @@ import {
     type ProgramMetric,
 } from '@/components/earn/program-list'
 import { FarmIdentity } from './farm-status-badge'
-import { FarmMultiSelectMenu, FarmSelectMenu, FarmStatusToggle } from './farm-list-toolbar'
+import {
+    FARM_STATUS_ICON,
+    FarmMultiSelectMenu,
+    FarmSelectMenu,
+    FarmStatusToggle,
+} from './farm-list-toolbar'
 import { useIncentives } from '@/hooks/useIncentives'
 import { useIncentiveRewardValues } from '@/hooks/useIncentiveRewardValues'
 import { useFarmOwnership } from '@/hooks/useFarmOwnership'
@@ -35,6 +40,7 @@ import {
     farmGroupKey,
     formatAprRange,
     groupPrograms,
+    notRunningNote,
     uniqueTokens,
 } from '@/services/earn/program-groups'
 import {
@@ -45,33 +51,9 @@ import {
     FARM_STATUS_OPTIONS,
     filterFarms,
     getFarmStatusAt,
-    sortFarms,
+    sortFarmsEndedLast,
 } from '@/services/mining/farm-list'
 import type { FarmOwnershipFilter, FarmSortKey, FarmStatusFilter, Incentive } from '@/types/earn'
-
-const STATUS_ICON: Record<FarmStatusFilter, LucideIcon> = {
-    active: CirclePlay,
-    upcoming: Clock,
-    ended: Flag,
-}
-
-const EMPTY_FILTER_COPY: Record<
-    FarmOwnershipFilter | 'all',
-    { title: string; description: string }
-> = {
-    all: {
-        title: 'Nothing here right now',
-        description: 'No farms match this filter.',
-    },
-    'my-staked': {
-        title: 'No staked farms',
-        description: 'Farms you have an LP position staked in will show up here.',
-    },
-    'match-my-position': {
-        title: 'No matching farms',
-        description: 'None of the pools you provide liquidity to are being rewarded right now.',
-    },
-}
 
 interface FarmActions {
     onStake: (incentive: Incentive) => void
@@ -256,8 +238,9 @@ export function MiningFarms({
         const countOf = (key: FarmStatusFilter) =>
             withStatus(key).filter((i) => !asset || farmGroupKey(i) === asset).length
         return {
-            groups: groupPrograms(sortFarms(withStatus(status), sort, ctx), farmGroupKey),
+            groups: groupPrograms(sortFarmsEndedLast(withStatus(status), sort, ctx), farmGroupKey),
             counts: {
+                all: countOf('all'),
                 active: countOf('active'),
                 upcoming: countOf('upcoming'),
                 ended: countOf('ended'),
@@ -294,7 +277,7 @@ export function MiningFarms({
             <FarmStatusToggle
                 value={status}
                 options={FARM_STATUS_OPTIONS}
-                icons={STATUS_ICON}
+                icons={FARM_STATUS_ICON}
                 counts={isLoading ? undefined : counts}
                 onChange={setStatus}
                 ariaLabel="Filter by status"
@@ -333,6 +316,9 @@ export function MiningFarms({
         const token1 = getDisplayToken(lead.poolToken1)
         const ids = new Set(items.map((i) => i.incentiveId))
         const staked = myStaked.filter((sp) => ids.has(sp.incentiveId)).length
+        const open = items.filter((i) => getFarmStatusAt(i, now) !== 'ended')
+        const scheduled = open.filter((i) => getFarmStatusAt(i, now) === 'pending').length
+        const ended = items.length - open.length
         return {
             icon: (
                 <TokenIconPair
@@ -347,8 +333,11 @@ export function MiningFarms({
             verb: 'Farm',
             title: `${token0.symbol} / ${token1.symbol}`,
             count: items.length,
+            note: status === 'all' ? notRunningNote(scheduled, ended) : undefined,
             mine: staked > 0 ? `${staked} staked` : undefined,
-            rewards: uniqueTokens(items.map((i) => getDisplayToken(i.rewardTokenInfo))),
+            rewards: uniqueTokens(
+                (open.length > 0 ? open : items).map((i) => getDisplayToken(i.rewardTokenInfo))
+            ),
             apr: isLoadingStats
                 ? undefined
                 : formatAprRange(items.map((i) => statsByIncentiveId[i.incentiveId]?.aprPercent)),
@@ -405,7 +394,6 @@ export function MiningFarms({
                 <h2 className="text-lg font-semibold sm:text-xl">Choose a pair to farm</h2>
                 {createButton}
             </div>
-            {filters}
 
             {isBusy ? (
                 <ProgramGroupSkeleton />
@@ -414,10 +402,6 @@ export function MiningFarms({
                     title="No mining farms yet"
                     description="Reward liquidity providers in any pool by funding the first farm."
                     action={createButton}
-                />
-            ) : groups.length === 0 && !isLoading ? (
-                <EmptyState
-                    {...EMPTY_FILTER_COPY[ownership.length === 1 ? ownership[0]! : 'all']}
                 />
             ) : (
                 <div className="space-y-3">

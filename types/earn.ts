@@ -227,7 +227,7 @@ export type CreateIncentiveError =
     | 'DURATION_TOO_LONG'
 
 /** Filters are multi-select: an empty selection means no restriction. */
-export type FarmStatusFilter = 'active' | 'upcoming' | 'ended'
+export type FarmStatusFilter = 'all' | 'active' | 'upcoming' | 'ended'
 
 export type FarmOwnershipFilter = 'my-staked' | 'match-my-position'
 

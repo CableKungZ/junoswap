@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
     REWARD_PRECISION,
+    filterStakingPools,
     getStakingApr,
     getStakingStatus,
     rewardPerSecond,
@@ -107,6 +108,23 @@ describe('rewardPerSecond', () => {
         // 0.4 raw units a second of a 6-decimal token
         const v = view({ rewardRate: (4n * REWARD_PRECISION) / 10n })
         expect(rewardPerSecond(v, 6)).toBeCloseTo(4e-7, 12)
+    })
+})
+
+describe('filterStakingPools', () => {
+    it('files a closed pool under ended, even before its period finishes', () => {
+        const pools = [
+            pool({ address: '0x1' }),
+            pool({ address: '0x2', view: view({ startTime: 1800n }) }),
+            pool({ address: '0x3', view: view({ periodFinish: 1200n }) }),
+            pool({ address: '0x4', view: view({ closed: true }) }),
+        ]
+        const pick = (filter: Parameters<typeof filterStakingPools>[1]) =>
+            filterStakingPools(pools, filter, 1500).map((p) => p.address)
+        expect(pick('all')).toHaveLength(4)
+        expect(pick('active')).toEqual(['0x1'])
+        expect(pick('upcoming')).toEqual(['0x2'])
+        expect(pick('ended')).toEqual(['0x3', '0x4'])
     })
 })
 

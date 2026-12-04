@@ -170,6 +170,8 @@ function EarnContent() {
                     <TabsContent value="lp-farming">
                         {farmingReady ? (
                             <MiningFarms
+                                // Only the page of one asset has filters; leaving it drops them.
+                                key={asset ?? 'all'}
                                 onStake={openStakeDialog}
                                 onUnstake={openFarmUnstakeDialog}
                                 onAddLiquidity={(incentive) =>
@@ -186,6 +188,7 @@ function EarnContent() {
                     <TabsContent value="token-staking">
                         {stakingReady ? (
                             <StakingPools
+                                key={asset ?? 'all'}
                                 onCreate={() => setIsProgramPickerOpen(true)}
                                 asset={asset}
                             />
