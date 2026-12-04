@@ -41,7 +41,7 @@ export function formatRewardAmount(value: bigint, decimals: number): string {
     if (value === 0n) return '0'
     const num = Number(value) / Math.pow(10, decimals)
     if (num === 0) return '0'
-    if (num >= 100) return num.toFixed(0)
+    if (num >= 100) return Math.round(num).toLocaleString('en-US')
     if (num >= 10) return num.toFixed(1)
     if (num >= 1) return num.toFixed(2)
     const leadingZeros = Math.max(0, -Math.floor(Math.log10(num)) - 1)

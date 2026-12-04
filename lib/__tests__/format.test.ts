@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest'
-import { formatAprPercent, formatChartPrice, formatExactAmount } from '@/lib/format'
+import {
+    formatAprPercent,
+    formatChartPrice,
+    formatExactAmount,
+    formatRewardAmount,
+} from '@/lib/format'
 
 describe('formatChartPrice', () => {
     it('expands leading zeros in full for tiny values', () => {
@@ -48,5 +53,12 @@ describe('formatExactAmount', () => {
         expect(formatExactAmount(2000n * 10n ** 18n, 18)).toBe('2,000')
         expect(formatExactAmount(1_234_567n * 10n ** 18n, 18)).toBe('1,234,567')
         expect(formatExactAmount(1500000n, 6)).toBe('1.5')
+    })
+})
+
+describe('formatRewardAmount', () => {
+    it('separates thousands on large amounts', () => {
+        expect(formatRewardAmount(399_900_000n * 10n ** 18n, 18)).toBe('399,900,000')
+        expect(formatRewardAmount(15n * 10n ** 17n, 18)).toBe('1.50')
     })
 })
