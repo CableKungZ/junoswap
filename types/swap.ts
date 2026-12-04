@@ -49,6 +49,10 @@ export interface SwapSettings {
     deadlineMinutes: number
     expertMode: boolean
     autoSelectBestDex: boolean
+    /** Leave the input amount in place after a successful swap, for repeat buys. */
+    keepAmountAfterSwap: boolean
+    /** List routes that pay out in another stablecoin than the selected one. */
+    anyStablecoin: boolean
 }
 
 export interface SwapState {

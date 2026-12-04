@@ -9,6 +9,7 @@ import { hasSettled } from '@/lib/query-status'
 import { fetchTokenSnapshots, fetchV3Tokens } from '@coshi190/juno-moneta-sdk'
 import { getBondingCurveDeployment } from '@/lib/deployments'
 import type { Token } from '@/types/token'
+import { v3TokenUsdPrice } from '@/lib/tokens'
 import type { TokenType } from '@/types/portfolio'
 
 const STABLECOIN_SYMBOLS = new Set(['USDT', 'USDC', 'KUSDT', 'JUSDT', 'DAI', 'BUSD'])
@@ -91,11 +92,11 @@ export function useTokenPrices(
     const v3SnapshotMap = useMemo(() => {
         const map = new Map<string, number>()
         for (const s of v3Snapshots ?? []) {
-            const price = parseFloat(s.lastPriceUsd ?? '0')
-            if (price > 0) map.set(s.address.toLowerCase(), price)
+            const price = v3TokenUsdPrice(s.lastPriceNative, s.lastPriceUsd, nativeUsdPrice)
+            if (price) map.set(s.address.toLowerCase(), price)
         }
         return map
-    }, [v3Snapshots])
+    }, [v3Snapshots, nativeUsdPrice])
 
     const prices = useMemo(() => {
         const priceMap = new Map<string, number | null>()

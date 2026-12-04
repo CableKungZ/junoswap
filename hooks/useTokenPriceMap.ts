@@ -4,6 +4,7 @@ import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { fetchV3Tokens, fetchNativeUsdPrice } from '@coshi190/juno-moneta-sdk'
 import { INTERMEDIARY_TOKENS } from '@/lib/routing-config'
+import { v3TokenUsdPrice } from '@/lib/tokens'
 import { ponderClient, isPonderError } from '@/lib/ponder-client'
 
 export function useTokenPriceMap(chainId: number) {
@@ -44,10 +45,8 @@ export function useTokenPriceMap(chainId: number) {
         }
 
         for (const s of snapshots ?? []) {
-            const price = parseFloat(s.lastPriceUsd ?? '0')
-            if (price > 0) {
-                map.set(s.address.toLowerCase(), price)
-            }
+            const price = v3TokenUsdPrice(s.lastPriceNative, s.lastPriceUsd, nativeUsdPrice)
+            if (price) map.set(s.address.toLowerCase(), price)
         }
 
         for (const stable of config?.stables ?? []) {

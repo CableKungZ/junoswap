@@ -9,6 +9,7 @@ import type { Token } from '@/types/token'
 import type { DEXType } from '@/lib/dex-meta'
 import type { QuoteResult } from '@/types/swap'
 import { isSameToken, getSwapAddress, getWrapOperation, wrapQuoteResult } from '@/lib/tokens'
+import { QUOTE_REFRESH_MS } from '@/lib/routing-config'
 
 interface UseUniV3QuoteParams {
     tokenIn: Token | null
@@ -26,6 +27,15 @@ interface UseUniV3QuoteResult {
     fee: number | null
     priceImpact: number | undefined
     primaryDexId: DEXType | null
+    /** Every DEX's own direct quote, from the same single request. */
+    quotesByDex: Record<DEXType, V3DexQuote>
+}
+
+export interface V3DexQuote {
+    quote: QuoteResult | null
+    error: Error | null
+    fee: number | null
+    priceImpact: number | undefined
 }
 
 export function useUniV3Quote({
@@ -63,18 +73,11 @@ export function useUniV3Quote({
         !wrapOperation
 
     const quoteQuery = useQuery({
-        queryKey: [
-            'v3-quotes',
-            chainId,
-            dexId ?? 'all',
-            tokenInAddress,
-            tokenOutAddress,
-            amountIn.toString(),
-        ],
+        // Always all DEXes: callers pin one client-side, so they all share this one request.
+        queryKey: ['v3-quotes', chainId, tokenInAddress, tokenOutAddress, amountIn.toString()],
         queryFn: () =>
             getV3Quotes(client!, {
                 chainId,
-                dexId,
                 tokenIn: tokenInAddress,
                 tokenOut: tokenOutAddress,
                 amountIn,
@@ -84,6 +87,7 @@ export function useUniV3Quote({
             }),
         enabled: isReadyForQuote,
         staleTime: 0,
+        refetchInterval: QUOTE_REFRESH_MS,
     })
 
     const outcome = useMemo(() => {
@@ -98,6 +102,21 @@ export function useUniV3Quote({
         if (best) return best
         return pinnedDexId ? (values[0] ?? null) : null
     }, [quoteQuery.data, pinnedDexId])
+
+    const quotesByDex = useMemo(() => {
+        const byDex: Record<DEXType, V3DexQuote> = {}
+        for (const o of quoteQuery.data ?? []) {
+            const prev = byDex[o.dexId]
+            if (prev?.quote && (!o.quote || o.quote.amountOut <= prev.quote.amountOut)) continue
+            byDex[o.dexId] = {
+                quote: o.quote ?? null,
+                error: o.error ?? null,
+                fee: o.fees[0] ?? null,
+                priceImpact: o.priceImpact,
+            }
+        }
+        return byDex
+    }, [quoteQuery.data])
 
     const quote: QuoteResult | null = useMemo(() => {
         if (wrapOperation && amountIn > 0n) return wrapQuoteResult(amountIn, wrapOperation)
@@ -122,5 +141,6 @@ export function useUniV3Quote({
         fee: outcome?.fees[0] ?? null,
         priceImpact: outcome?.priceImpact,
         primaryDexId: pinnedDexId ?? outcome?.dexId ?? null,
+        quotesByDex,
     }
 }

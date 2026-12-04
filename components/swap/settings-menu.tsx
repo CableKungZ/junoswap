@@ -5,6 +5,7 @@ import { Settings } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Switch } from '@/components/ui/switch'
 import { cn, isValidNumberInput } from '@/lib/utils'
 
 const SLIPPAGE_PRESETS = [0.1, 0.5, 1] as const
@@ -14,6 +15,12 @@ interface SettingsMenuProps {
     deadlineMinutes?: number
     onSlippageChange: (slippage: number) => void
     onDeadlineChange?: (minutes: number) => void
+    /** When given, the trigger shows the slippage whenever it differs from this. */
+    defaultSlippage?: number
+    keepAmountAfterSwap?: boolean
+    onKeepAmountAfterSwapChange?: (enabled: boolean) => void
+    anyStablecoin?: boolean
+    onAnyStablecoinChange?: (enabled: boolean) => void
 }
 
 function isValidSlippage(value: string): boolean {
@@ -31,8 +38,15 @@ export function SettingsMenu({
     deadlineMinutes,
     onSlippageChange,
     onDeadlineChange,
+    defaultSlippage,
+    keepAmountAfterSwap,
+    onKeepAmountAfterSwapChange,
+    anyStablecoin,
+    onAnyStablecoinChange,
 }: SettingsMenuProps) {
+    const showSlippageChip = defaultSlippage !== undefined && slippage !== defaultSlippage
     const showDeadline = deadlineMinutes != null && onDeadlineChange != null
+    const showKeepAmount = keepAmountAfterSwap != null && onKeepAmountAfterSwapChange != null
     const [open, setOpen] = useState(false)
     const isPreset = SLIPPAGE_PRESETS.some((p) => p === slippage)
     const [slippageInput, setSlippageInput] = useState(isPreset ? '' : String(slippage))
@@ -66,16 +80,17 @@ export function SettingsMenu({
             <PopoverTrigger asChild>
                 <Button
                     variant="ghost"
-                    size="icon"
+                    size={showSlippageChip ? 'sm' : 'icon'}
                     aria-label="Swap settings"
                     title="Swap settings"
                     className={cn(
-                        'h-8 w-8',
+                        showSlippageChip ? 'h-8 gap-1 px-2 text-xs' : 'h-8 w-8',
                         open
                             ? 'bg-accent text-accent-foreground'
                             : 'text-muted-foreground hover:text-foreground'
                     )}
                 >
+                    {showSlippageChip && <span>{slippage}% slippage</span>}
                     <Settings className="h-4 w-4" />
                 </Button>
             </PopoverTrigger>
@@ -129,6 +144,17 @@ export function SettingsMenu({
                             </span>
                         </div>
                     </div>
+                    {slippage > 5 && (
+                        <p className="text-[11px] leading-4 text-amber-600 dark:text-amber-400">
+                            High slippage: bots can front-run this trade and you may get much less
+                            than quoted.
+                        </p>
+                    )}
+                    {slippage < 0.1 && (
+                        <p className="text-[11px] leading-4 text-muted-foreground">
+                            Very low slippage: the swap may fail if the price moves.
+                        </p>
+                    )}
                 </div>
                 {showDeadline && (
                     <div className="flex items-center justify-between">
@@ -152,6 +178,35 @@ export function SettingsMenu({
                             <span className="text-xs text-muted-foreground">min</span>
                         </div>
                     </div>
+                )}
+                {showKeepAmount && (
+                    <label className="flex cursor-pointer items-center justify-between gap-3">
+                        <span className="space-y-0.5">
+                            <span className="block text-xs text-muted-foreground">
+                                Keep amount after swap
+                            </span>
+                            <span className="block text-[11px] leading-4 text-muted-foreground/70">
+                                For buying the same amount again
+                            </span>
+                        </span>
+                        <Switch
+                            checked={keepAmountAfterSwap}
+                            onCheckedChange={onKeepAmountAfterSwapChange}
+                        />
+                    </label>
+                )}
+                {anyStablecoin != null && onAnyStablecoinChange && (
+                    <label className="flex cursor-pointer items-center justify-between gap-3">
+                        <span className="space-y-0.5">
+                            <span className="block text-xs text-muted-foreground">
+                                Any stablecoin
+                            </span>
+                            <span className="block text-[11px] leading-4 text-muted-foreground/70">
+                                List routes that pay out in another stablecoin
+                            </span>
+                        </span>
+                        <Switch checked={anyStablecoin} onCheckedChange={onAnyStablecoinChange} />
+                    </label>
                 )}
             </PopoverContent>
         </Popover>

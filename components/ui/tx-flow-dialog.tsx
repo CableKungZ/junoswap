@@ -8,6 +8,7 @@ import { getExplorerTxUrl } from '@/lib/explorer'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { TxStageFlow } from '@/components/ui/tx-stage'
+import { TruncatedText } from '@/components/ui/hint'
 import { useUiPrefsStore } from '@/store/ui-prefs-store'
 import {
     autoRunIndex,
@@ -321,7 +322,7 @@ export function TxFlowDialog({
                                 )}
                                 <div
                                     className={cn(
-                                        'grid grid-cols-[30px_1fr_auto] items-center gap-3 rounded-xl border px-3 py-2.5 transition-colors',
+                                        'grid grid-cols-[30px_minmax(0,1fr)_auto] items-center gap-3 rounded-xl border px-3 py-2.5 transition-colors',
                                         step.phase === 'success' &&
                                             'border-positive/20 bg-positive/[0.045]',
                                         step.phase === 'pending' &&
@@ -339,14 +340,13 @@ export function TxFlowDialog({
                                     >
                                         <StepGlyph phase={step.phase} />
                                     </span>
-                                    <span
+                                    <TruncatedText
+                                        text={step.label}
                                         className={cn(
-                                            'text-sm font-medium',
+                                            'min-w-0 text-sm font-medium',
                                             step.phase === 'idle' && 'text-muted-foreground'
                                         )}
-                                    >
-                                        {step.label}
-                                    </span>
+                                    />
                                     <span className="font-mono text-[11.5px] text-muted-foreground">
                                         {step.hash
                                             ? `${step.hash.slice(0, 6)}…${step.hash.slice(-3)}`

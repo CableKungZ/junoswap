@@ -79,9 +79,20 @@ export const INTERMEDIARY_TOKENS: Record<number, IntermediaryConfig> = {
     },
 }
 
+/** Priority connectors first (they get the 3-hop slots), then the remaining stables. */
 export function getIntermediaryTokens(chainId: number): Address[] {
-    return INTERMEDIARY_TOKENS[chainId]?.priority ?? []
+    const cfg = INTERMEDIARY_TOKENS[chainId]
+    if (!cfg) return []
+    const seen = new Set(cfg.priority.map((a) => a.toLowerCase()))
+    return [...cfg.priority, ...cfg.stables.filter((a) => !seen.has(a.toLowerCase()))]
 }
+
+/**
+ * How often live quotes re-read the pools while the page is visible. Kept long to spare the
+ * RPC; the refresh button covers the rest, and the swap still re-simulates every 30s
+ * (useDeadlineBase), so a stale quote fails in simulation rather than on-chain.
+ */
+export const QUOTE_REFRESH_MS = 300_000
 
 export const MIN_MULTIHOP_IMPROVEMENT_BPS = 50
 

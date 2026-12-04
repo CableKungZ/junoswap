@@ -19,8 +19,11 @@ import { Input } from '@/components/ui/input'
 import { TokenIcon, TokenIconSkeleton } from '@/components/ui/token-icon'
 import { EmptyState } from '@/components/ui/empty-state'
 import { ChevronDown, Search, Copy, Loader2, Trash2, Plus, ArrowLeft } from 'lucide-react'
+import { TruncatedText } from '@/components/ui/hint'
 import { cn } from '@/lib/utils'
 import { formatBalance, isValidTokenAddress } from '@/lib/tokens'
+import { INTERMEDIARY_TOKENS } from '@/lib/routing-config'
+import { isNativeToken } from '@/lib/wagmi'
 import { toastSuccess } from '@/lib/toast'
 
 function truncateAddress(address: string): string {
@@ -77,7 +80,7 @@ function ImportTokenRow({ address, chainId, onImport }: ImportTokenRowProps) {
         >
             <TokenIcon src={token.logo} symbol={token.symbol} size="sm" />
             <div className="min-w-0 flex-1 text-left">
-                <div className="text-sm font-medium">{token.symbol}</div>
+                <TruncatedText text={token.symbol} className="block text-sm font-medium" />
                 <div className="truncate text-xs text-muted-foreground">
                     {token.name || truncateAddress(token.address)}
                 </div>
@@ -87,6 +90,15 @@ function ImportTokenRow({ address, chainId, onImport }: ImportTokenRowProps) {
                 Import
             </span>
         </div>
+    )
+}
+
+function ImportWarning() {
+    return (
+        <p className="mt-2 rounded-md bg-amber-500/10 p-2.5 text-xs text-amber-600 dark:text-amber-400">
+            This token isn&apos;t on the Junoswap list. Anyone can create a token with any name,
+            including fake copies of real ones. Check the contract address before trading.
+        </p>
     )
 }
 
@@ -107,9 +119,10 @@ function TokenList({ tokens, selectedToken, disabledToken, onSelect }: TokenList
     // A pasted address arrives with whitespace often enough that trimming is the difference
     // between offering the import row and showing "No tokens found".
     const query = searchQuery.trim().toLowerCase()
-    const filteredTokens = tokens.filter(
+    const matchingTokens = tokens.filter(
         (token) =>
             token.symbol.toLowerCase().includes(query) ||
+            token.name?.toLowerCase().includes(query) ||
             token.address.toLowerCase().includes(query)
     )
     const canImport =
@@ -119,9 +132,25 @@ function TokenList({ tokens, selectedToken, disabledToken, onSelect }: TokenList
         rawBalances,
         isLoading: isLoadingBalances,
     } = useTokenBalances({
-        tokens: filteredTokens,
-        limit: 30,
+        tokens: matchingTokens,
+        // One multicall either way; a cap here showed real holdings as 0 past the cutoff.
+        limit: 500,
     })
+    // Held tokens first, biggest raw-normalised holding on top; list order breaks ties.
+    const heldAmount = (t: Token) => {
+        const raw = rawBalances?.[t.address.toLowerCase()]
+        return raw ? Number(raw) / 10 ** t.decimals : 0
+    }
+    const filteredTokens = [...matchingTokens].sort((a, b) => heldAmount(b) - heldAmount(a))
+    const commonTokens = (() => {
+        const cfg = INTERMEDIARY_TOKENS[chainId]
+        const wanted = new Set(
+            [cfg?.wrappedNative, ...(cfg?.stables ?? [])]
+                .filter(Boolean)
+                .map((a) => a!.toLowerCase())
+        )
+        return tokens.filter((t) => isNativeToken(t.address) || wanted.has(t.address.toLowerCase()))
+    })()
     const handleCopyAddress = (e: React.MouseEvent, address: string) => {
         e.stopPropagation()
         navigator.clipboard.writeText(address)
@@ -175,14 +204,17 @@ function TokenList({ tokens, selectedToken, disabledToken, onSelect }: TokenList
                             description="This token is already in the list."
                         />
                     ) : (
-                        <ImportTokenRow
-                            address={address}
-                            chainId={chainId}
-                            onImport={(token) => {
-                                onSelect(token)
-                                closeImport()
-                            }}
-                        />
+                        <>
+                            <ImportTokenRow
+                                address={address}
+                                chainId={chainId}
+                                onImport={(token) => {
+                                    onSelect(token)
+                                    closeImport()
+                                }}
+                            />
+                            <ImportWarning />
+                        </>
                     )}
                 </div>
             </div>
@@ -202,17 +234,42 @@ function TokenList({ tokens, selectedToken, disabledToken, onSelect }: TokenList
                     />
                 </div>
             </div>
+            {!query && commonTokens.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pb-2">
+                    {commonTokens.map((token) => {
+                        const isSelected = selectedToken?.address === token.address
+                        return (
+                            <button
+                                key={token.address}
+                                type="button"
+                                disabled={isSelected}
+                                onClick={() => onSelect(token)}
+                                className={cn(
+                                    'flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
+                                    isSelected ? 'opacity-40' : 'hover:bg-muted/50'
+                                )}
+                            >
+                                <TokenIcon src={token.logo} symbol={token.symbol} size="xs" />
+                                <TruncatedText text={token.symbol} className="max-w-[5rem]" />
+                            </button>
+                        )
+                    })}
+                </div>
+            )}
             <ScrollArea className="h-96">
                 <div className="py-2 pr-4">
                     {canImport ? (
-                        <ImportTokenRow
-                            address={query}
-                            chainId={chainId}
-                            onImport={(token) => {
-                                onSelect(token)
-                                setSearchQuery('')
-                            }}
-                        />
+                        <>
+                            <ImportTokenRow
+                                address={query}
+                                chainId={chainId}
+                                onImport={(token) => {
+                                    onSelect(token)
+                                    setSearchQuery('')
+                                }}
+                            />
+                            <ImportWarning />
+                        </>
                     ) : filteredTokens.length === 0 ? (
                         <EmptyState
                             title="No tokens found"
@@ -265,16 +322,25 @@ function TokenList({ tokens, selectedToken, disabledToken, onSelect }: TokenList
                                                 size="sm"
                                             />
                                         </div>
-                                        <div className="flex-1 text-left">
+                                        <div className="min-w-0 flex-1 text-left">
                                             <div
                                                 className={cn(
-                                                    'text-sm',
+                                                    'flex min-w-0 items-baseline text-sm',
                                                     isSelected
                                                         ? 'font-semibold text-foreground'
                                                         : 'font-medium'
                                                 )}
                                             >
-                                                {token.symbol}
+                                                <TruncatedText
+                                                    text={token.symbol}
+                                                    className="max-w-[10rem] shrink-0"
+                                                />
+                                                {token.name && token.name !== token.symbol && (
+                                                    <TruncatedText
+                                                        text={token.name}
+                                                        className="ml-1.5 text-xs font-normal text-muted-foreground"
+                                                    />
+                                                )}
                                             </div>
                                             <div className="flex items-center gap-1 text-xs text-muted-foreground">
                                                 <span className="font-mono">
@@ -290,7 +356,7 @@ function TokenList({ tokens, selectedToken, disabledToken, onSelect }: TokenList
                                                 </button>
                                             </div>
                                         </div>
-                                        <span className="text-sm text-muted-foreground">
+                                        <span className="shrink-0 text-sm tabular-nums text-muted-foreground">
                                             {getBalance(token.address)}
                                         </span>
                                         {isCustom && (
@@ -359,7 +425,10 @@ export function TokenSelect({
                     {token ? (
                         <div className="flex items-center gap-2">
                             <TokenIcon src={token.logo} symbol={token.symbol} size="xs" />
-                            <span className="font-medium">{token.symbol}</span>
+                            <TruncatedText
+                                text={token.symbol}
+                                className="max-w-[6rem] font-medium"
+                            />
                         </div>
                     ) : (
                         'Select'

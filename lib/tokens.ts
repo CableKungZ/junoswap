@@ -294,3 +294,29 @@ export function getRecipientIssue(
     if (tokenAddress && to === tokenAddress.toLowerCase()) return 'token-contract'
     return null
 }
+
+/**
+ * A symbol clipped for running text ("1 KUB = 38.5 VERYLONGSY…"), counted in code points so
+ * an emoji isn't split. Put the full symbol in a title next to it.
+ */
+export function shortSymbol(symbol: string, max = 10): string {
+    const chars = Array.from(symbol)
+    return chars.length > max ? `${chars.slice(0, max - 1).join('')}…` : symbol
+}
+
+/**
+ * USD price of a V3 token: its last native price at today's native USD price. The indexer's
+ * lastPriceUsd is frozen at the token's last swap, so for a quiet token it drifts with the
+ * native price (8 months on, KKKRKTT read 78% high). Its native price is still the pool's,
+ * since only a swap moves it. Falls back to lastPriceUsd when either input is missing.
+ */
+export function v3TokenUsdPrice(
+    lastPriceNative: string | null | undefined,
+    lastPriceUsd: string | null | undefined,
+    nativeUsd: number | null | undefined
+): number | null {
+    const native = parseFloat(lastPriceNative ?? '')
+    if (native > 0 && nativeUsd && nativeUsd > 0) return native * nativeUsd
+    const usd = parseFloat(lastPriceUsd ?? '')
+    return usd > 0 ? usd : null
+}
