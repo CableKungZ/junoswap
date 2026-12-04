@@ -215,14 +215,10 @@ export function pickBetterStable<T extends { amountOut: bigint; decimals: number
     return best && { ...best, pegDoubt: best.gain > STABLE_PEG_DOUBT_PCT }
 }
 
-/**
- * Another stablecoin to show for one DEX: its best output among `alts`, unless that pays less
- * than `current` (what the selected stablecoin already gets), since then it is never worth it.
- */
+/** Another stablecoin to show for one DEX: its best output among `alts`, across decimals. */
 export function bestAltForDex<T extends { decimals: number }>(
     alts: readonly { token: T; byDex: Record<string, bigint> }[],
-    dexId: string,
-    current: { amountOut: bigint; decimals: number } | null
+    dexId: string
 ): { token: T; amountOut: bigint } | null {
     let best: { token: T; amountOut: bigint } | null = null
     for (const a of alts) {
@@ -231,13 +227,6 @@ export function bestAltForDex<T extends { decimals: number }>(
         if (!best || gainPct(best.amountOut, best.token.decimals, out, a.token.decimals) > 0) {
             best = { token: a.token, amountOut: out }
         }
-    }
-    if (
-        best &&
-        current &&
-        gainPct(current.amountOut, current.decimals, best.amountOut, best.token.decimals) < 0
-    ) {
-        return null
     }
     return best
 }

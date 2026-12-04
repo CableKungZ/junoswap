@@ -4,7 +4,7 @@ import { AlertTriangle } from 'lucide-react'
 import type { Token } from '@/types/token'
 import type { StableSwitch } from '@/store/swap-store'
 import { formatDisplayAmount, shortSymbol } from '@/lib/tokens'
-import { gainPct, STABLE_PEG_DOUBT_PCT } from '@/lib/swap-ui'
+import { gainPct, PRICE_IMPACT_WARN, STABLE_PEG_DOUBT_PCT } from '@/lib/swap-ui'
 import { Button } from '@/components/ui/button'
 import {
     Dialog,
@@ -20,6 +20,7 @@ export function StableSwitchDialog({
     offer,
     current,
     currentOut,
+    currentImpact,
     source,
     onSwitch,
     onKeep,
@@ -28,6 +29,8 @@ export function StableSwitchDialog({
     offer: StableSwitch
     current: Token
     currentOut: bigint | null
+    /** Price impact (%) of the current route, to tell a thin pool from a depeg. */
+    currentImpact: number | undefined
     /** The DEX the offer is from; null for the best route overall (asked before a swap). */
     source: string | null
     onSwitch: () => void
@@ -39,7 +42,10 @@ export function StableSwitchDialog({
     const gain = currentOut
         ? gainPct(currentOut, current.decimals, offer.amountOut, offer.token.decimals)
         : null
-    const pegDoubt = gain !== null && gain > STABLE_PEG_DOUBT_PCT
+    const bigGap = gain !== null && Math.abs(gain) > STABLE_PEG_DOUBT_PCT
+    // A big gap with a high-impact current route is the pool being thin at this size, not a depeg.
+    const thinPool = bigGap && (currentImpact ?? 0) >= PRICE_IMPACT_WARN
+    const pegDoubt = bigGap && !thinPool
     // The quotes can move between listing the offer and opening this, so never assume it still wins.
     const altWins = gain === null || gain >= 0
     const row = (symbol: string, amount: string, highlight: boolean) => (
@@ -90,7 +96,9 @@ export function StableSwitchDialog({
                     {pegDoubt && <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />}
                     {pegDoubt
                         ? `A gap this large usually means one of them is off its $1 peg. Check before switching.`
-                        : 'Compared at $1 each. Stablecoins are separate tokens: bridged ones carry bridge risk.'}
+                        : thinPool
+                          ? `The ${mine} route loses ${currentImpact!.toFixed(2)}% to price impact at this size: its pool is thin.`
+                          : 'Compared at $1 each. Stablecoins are separate tokens: bridged ones carry bridge risk.'}
                 </p>
                 <DialogFooter className="gap-2 sm:gap-0">
                     <Button

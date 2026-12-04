@@ -1223,6 +1223,7 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
                         offer={stableSwitch}
                         current={tokenOut}
                         currentOut={amountOutRaw}
+                        currentImpact={shownImpact}
                         source={stableSwitch.dexId ? dexLabel(stableSwitch.dexId) : null}
                         onClose={() => setStableSwitch(null)}
                         onSwitch={() => {

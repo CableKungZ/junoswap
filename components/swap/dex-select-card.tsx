@@ -61,22 +61,11 @@ export function DexSelectCard() {
         enabled: !!tokenOut,
     })
     const aggActive = aggRouteKind !== null && aggPredictedOut !== null
-    const bestOut = aggActive
-        ? aggPredictedOut
-        : bestQuoteDex
-          ? (dexQuotes[bestQuoteDex]?.quote?.amountOut ?? null)
-          : null
     // With "Any stablecoin" on, a DEX with no route to the selected stable shows its best
-    // output in another one instead, but only when that beats what the selected stable already
-    // gets: a worse coin is never worth switching to. Picking it asks before switching.
+    // output in another one instead (even a worse one: it's information, and picking it opens
+    // a dialog that compares the two before switching).
     const altFor = (dexId: string) =>
-        settings.anyStablecoin && tokenOut
-            ? bestAltForDex(
-                  stableAlts,
-                  dexId,
-                  bestOut ? { amountOut: bestOut, decimals: tokenOut.decimals } : null
-              )
-            : null
+        settings.anyStablecoin && tokenOut ? bestAltForDex(stableAlts, dexId) : null
     // A manual pick that can't quote this pair/amount falls back to the best DEX, instead of
     // leaving the card on "No route found" while another DEX has one.
     const selectedHasNoQuote = (() => {

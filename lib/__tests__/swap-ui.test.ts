@@ -198,21 +198,6 @@ describe('bestAltForDex', () => {
     const e18 = (n: number) => BigInt(Math.round(n * 1e6)) * 10n ** 12n
     const e6 = (n: number) => BigInt(Math.round(n * 1e6))
 
-    it('hides an alt that pays less than the current route (the 100k KUB case)', async () => {
-        const { bestAltForDex } = await import('@/lib/swap-ui')
-        const alts = [{ token: KUSDT, byDex: { junoswap: e18(18320.94) } }]
-        expect(bestAltForDex(alts, 'junoswap', { amountOut: e6(40573.62), decimals: 6 })).toBeNull()
-    })
-
-    it('shows the alt that beats current, comparing across 6 and 18 decimals', async () => {
-        const { bestAltForDex } = await import('@/lib/swap-ui')
-        const alts = [{ token: USDT, byDex: { kublerx: e6(0.467998) } }]
-        expect(bestAltForDex(alts, 'kublerx', { amountOut: e18(0.467897), decimals: 18 })).toEqual({
-            token: USDT,
-            amountOut: e6(0.467998),
-        })
-    })
-
     it('picks the highest of several stables on that DEX, ignoring other DEXes', async () => {
         const { bestAltForDex } = await import('@/lib/swap-ui')
         const alts: { token: typeof USDT; byDex: Record<string, bigint> }[] = [
@@ -220,13 +205,7 @@ describe('bestAltForDex', () => {
             { token: USDCE, byDex: { kublerx: e6(1.02) } },
             { token: KUSDT, byDex: { kublerx: e18(1.015) } },
         ]
-        expect(bestAltForDex(alts, 'kublerx', null)?.token).toBe(USDCE)
-        expect(bestAltForDex(alts, 'ponder', null)).toBeNull()
-    })
-
-    it('shows any alt when the selected stable has no route anywhere', async () => {
-        const { bestAltForDex } = await import('@/lib/swap-ui')
-        const alts = [{ token: KUSDT, byDex: { diamon: e18(0.1) } }]
-        expect(bestAltForDex(alts, 'diamon', null)?.amountOut).toBe(e18(0.1))
+        expect(bestAltForDex(alts, 'kublerx')?.token).toBe(USDCE)
+        expect(bestAltForDex(alts, 'ponder')).toBeNull()
     })
 })
