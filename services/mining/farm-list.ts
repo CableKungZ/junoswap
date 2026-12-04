@@ -15,8 +15,7 @@ export const FARM_PAGE_SIZE: Record<FarmView, number> = {
 
 export const DEFAULT_FARM_SORT: FarmSortKey = 'reward-value'
 export const DEFAULT_FARM_VIEW: FarmView = 'card'
-/** Finished farms are history, so the list opens on what can still be joined. */
-export const DEFAULT_FARM_STATUSES: readonly FarmStatusFilter[] = ['active', 'upcoming']
+export const DEFAULT_FARM_STATUS: FarmStatusFilter = 'all'
 
 export const FARM_SORT_OPTIONS: readonly { key: FarmSortKey; label: string }[] = [
     { key: 'reward-value', label: 'Reward Value' },
@@ -26,6 +25,7 @@ export const FARM_SORT_OPTIONS: readonly { key: FarmSortKey; label: string }[] =
 ]
 
 export const FARM_STATUS_OPTIONS: readonly { key: FarmStatusFilter; label: string }[] = [
+    { key: 'all', label: 'All' },
     { key: 'active', label: 'Running' },
     { key: 'upcoming', label: 'Scheduled' },
     { key: 'ended', label: 'Ended' },
@@ -67,7 +67,7 @@ export function getFarmStatusAt(incentive: Incentive, now: number): FarmStatus {
     return 'active'
 }
 
-const STATUS_BY_FILTER: Record<FarmStatusFilter, FarmStatus> = {
+const STATUS_BY_FILTER: Record<Exclude<FarmStatusFilter, 'all'>, FarmStatus> = {
     active: 'active',
     upcoming: 'pending',
     ended: 'ended',
@@ -81,7 +81,8 @@ export function filterFarms(
     return incentives.filter((incentive) => {
         if (filters.status.length > 0) {
             const status = getFarmStatusAt(incentive, ctx.now)
-            if (!filters.status.some((f) => STATUS_BY_FILTER[f] === status)) return false
+            if (!filters.status.some((f) => f === 'all' || STATUS_BY_FILTER[f] === status))
+                return false
         }
         // Selected ownership filters widen the list: a farm passes if it satisfies any of them.
         if (filters.ownership.length > 0) {
@@ -173,6 +174,17 @@ export function sortFarms(
     return [...incentives].sort(
         (a, b) => compare(a, b) || a.incentiveId.localeCompare(b.incentiveId)
     )
+}
+
+/** Sorted, with the farms that are over kept below every farm that can still pay. */
+export function sortFarmsEndedLast(
+    incentives: readonly Incentive[],
+    sortKey: FarmSortKey,
+    ctx: FarmListContext
+): Incentive[] {
+    const isEnded = (i: Incentive) => getFarmStatusAt(i, ctx.now) === 'ended'
+    const sorted = sortFarms(incentives, sortKey, ctx)
+    return [...sorted.filter((i) => !isEnded(i)), ...sorted.filter(isEnded)]
 }
 
 export function getTotalPages(count: number, pageSize: number): number {

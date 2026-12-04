@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import {
     REWARD_PRECISION,
+    filterStakingPools,
     getStakingApr,
     getStakingStatus,
+    rewardPerSecond,
     sortStakingPools,
 } from '@/services/staking/metrics'
 import type { StakingPool, StakingPoolView } from '@/types/staking'
 
 const ZERO = '0x0000000000000000000000000000000000000000' as const
+const OTHER = '0x0000000000000000000000000000000000000001' as const
 
 function view(overrides: Partial<StakingPoolView> = {}): StakingPoolView {
     return {
@@ -80,9 +83,48 @@ describe('getStakingApr', () => {
     })
 
     it('has no answer without prices or without a stake', () => {
-        const p = pool({ view: view({ rewardRate: 10n ** 18n * REWARD_PRECISION }) })
+        const p = pool({
+            view: view({ rewardRate: 10n ** 18n * REWARD_PRECISION, rewardsToken: OTHER }),
+        })
         expect(getStakingApr(p, { stakingUsd: 1 })).toBeNull()
         expect(getStakingApr(p, { stakingUsd: 1, rewardUsd: 1 })).toBeNull()
+    })
+})
+
+describe('getStakingApr without prices', () => {
+    it('still answers when the pool pays the token it takes', () => {
+        const p = pool({
+            view: view({
+                rewardRate: 10n ** 18n * REWARD_PRECISION,
+                totalSupply: 31_536_000n * 10n ** 18n,
+            }),
+        })
+        expect(getStakingApr(p, {})).toBeCloseTo(100)
+    })
+})
+
+describe('rewardPerSecond', () => {
+    it('keeps rates below one raw unit a second', () => {
+        // 0.4 raw units a second of a 6-decimal token
+        const v = view({ rewardRate: (4n * REWARD_PRECISION) / 10n })
+        expect(rewardPerSecond(v, 6)).toBeCloseTo(4e-7, 12)
+    })
+})
+
+describe('filterStakingPools', () => {
+    it('files a closed pool under ended, even before its period finishes', () => {
+        const pools = [
+            pool({ address: '0x1' }),
+            pool({ address: '0x2', view: view({ startTime: 1800n }) }),
+            pool({ address: '0x3', view: view({ periodFinish: 1200n }) }),
+            pool({ address: '0x4', view: view({ closed: true }) }),
+        ]
+        const pick = (filter: Parameters<typeof filterStakingPools>[1]) =>
+            filterStakingPools(pools, filter, 1500).map((p) => p.address)
+        expect(pick('all')).toHaveLength(4)
+        expect(pick('active')).toEqual(['0x1'])
+        expect(pick('upcoming')).toEqual(['0x2'])
+        expect(pick('ended')).toEqual(['0x3', '0x4'])
     })
 })
 

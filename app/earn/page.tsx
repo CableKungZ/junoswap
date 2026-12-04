@@ -14,15 +14,18 @@ import {
     FarmUnstakeDialog,
     MiningFarms,
     MyFarms,
-    MyPositions,
     StakeDialog,
     UnstakeDialog,
 } from '@/components/mining'
 import { CreateEarnProgramDialog } from '@/components/earn/create-earn-program-dialog'
 import { CreateStakingPoolDialog } from '@/components/earn/create-staking-pool-dialog'
+import { MyPrograms } from '@/components/earn/my-programs'
+import { Bone, ProgramGroupSkeleton } from '@/components/earn/program-list'
 import { StakingPools } from '@/components/earn/staking-pools'
 import { EmptyState } from '@/components/ui/empty-state'
+import { useWalletReady } from '@/hooks/useWalletReady'
 import { getAvailablePrograms, getStakingRewards, type EarnProgram } from '@/lib/earn-programs'
+import { cn } from '@/lib/utils'
 import { incentiveToPoolData } from '@/services/mining/incentives'
 import type { Incentive, StakedPosition, V3PoolData } from '@/types/earn'
 
@@ -30,6 +33,7 @@ const TABS = [
     { value: 'liquidity', label: 'Liquidity' },
     { value: 'lp-farming', label: 'LP Farming' },
     { value: 'token-staking', label: 'Token Staking' },
+    { value: 'my-programs', label: 'My Programs' },
 ] as const
 
 type TabValue = (typeof TABS)[number]['value']
@@ -38,6 +42,8 @@ type TabValue = (typeof TABS)[number]['value']
 function isTabReady(tab: TabValue, chainId: number) {
     if (tab === 'lp-farming') return getAvailablePrograms(chainId).length > 0
     if (tab === 'token-staking') return !!getStakingRewards(chainId)
+    if (tab === 'my-programs')
+        return getAvailablePrograms(chainId).length > 0 || !!getStakingRewards(chainId)
     return true
 }
 
@@ -60,6 +66,11 @@ function EarnContent() {
         : 'liquidity'
     const farmingReady = isTabReady('lp-farming', chainId)
     const stakingReady = isTabReady('token-staking', chainId)
+    // A token or pair opens as its own page, without the tabs above it.
+    const asset = searchParams.get('asset')
+    const isAssetPage =
+        !!asset &&
+        ((tab === 'lp-farming' && farmingReady) || (tab === 'token-staking' && stakingReady))
     const [createProgram, setCreateProgram] = useState<EarnProgram>('v3')
 
     const [selectedIncentive, setSelectedIncentive] = useState<Incentive | null>(null)
@@ -115,13 +126,23 @@ function EarnContent() {
                     value={tab}
                     onValueChange={(next) => router.replace(`/earn?tab=${next}`, { scroll: false })}
                 >
-                    <div className="flex items-center justify-between gap-2 border-b border-border/50">
-                        <TabsList className="w-full justify-start gap-4">
+                    <div
+                        className={cn(
+                            'flex items-center justify-between gap-2 border-b border-border/50',
+                            isAssetPage && 'hidden'
+                        )}
+                    >
+                        <TabsList className="w-full justify-start gap-3 overflow-x-auto sm:gap-4 [scrollbar-width:none]">
                             {TABS.map((t) => (
                                 <TabsTrigger
                                     key={t.value}
                                     value={t.value}
-                                    className="rounded-none border-b-2 border-transparent px-1 pb-3 data-[state=active]:border-primary"
+                                    className={cn(
+                                        'shrink-0 whitespace-nowrap rounded-none border-b-2 border-transparent px-0 pb-3 text-sm sm:px-1 sm:text-base data-[state=active]:border-primary',
+                                        // Pinned, so it stays reachable when the tabs scroll on a phone.
+                                        t.value === 'my-programs' &&
+                                            'sticky right-0 ml-auto bg-background pl-3 sm:pl-1'
+                                    )}
                                 >
                                     {t.label}
                                     {!isTabReady(t.value, chainId) && (
@@ -146,30 +167,51 @@ function EarnContent() {
                         <PoolsList onAddLiquidity={openAddLiquidity} />
                     </TabsContent>
 
-                    <TabsContent value="lp-farming" className="space-y-6">
-                        {!farmingReady && <ComingSoon label="LP Farming" />}
-                        {farmingReady && (
-                            <>
-                                <MiningFarms
-                                    onStake={openStakeDialog}
-                                    onUnstake={openFarmUnstakeDialog}
-                                    onAddLiquidity={(incentive) =>
-                                        openAddLiquidity(incentiveToPoolData(incentive))
-                                    }
-                                    onCreate={() => setIsProgramPickerOpen(true)}
-                                />
-                                <MyPositions onUnstake={openUnstakeDialog} />
-                                <MyFarms />
-                            </>
+                    <TabsContent value="lp-farming">
+                        {farmingReady ? (
+                            <MiningFarms
+                                // Only the page of one asset has filters; leaving it drops them.
+                                key={asset ?? 'all'}
+                                onStake={openStakeDialog}
+                                onUnstake={openFarmUnstakeDialog}
+                                onAddLiquidity={(incentive) =>
+                                    openAddLiquidity(incentiveToPoolData(incentive))
+                                }
+                                onCreate={() => setIsProgramPickerOpen(true)}
+                                asset={asset}
+                            />
+                        ) : (
+                            <ComingSoon label="LP Farming" />
                         )}
                     </TabsContent>
 
                     <TabsContent value="token-staking">
                         {stakingReady ? (
-                            <StakingPools onCreate={() => setIsProgramPickerOpen(true)} />
+                            <StakingPools
+                                key={asset ?? 'all'}
+                                onCreate={() => setIsProgramPickerOpen(true)}
+                                asset={asset}
+                            />
                         ) : (
                             <ComingSoon label="Token Staking" />
                         )}
+                    </TabsContent>
+
+                    <TabsContent value="my-programs" className="space-y-8">
+                        {isTabReady('my-programs', chainId) ? (
+                            <MyPrograms
+                                onUnstake={openUnstakeDialog}
+                                onBrowse={() =>
+                                    router.replace(
+                                        `/earn?tab=${stakingReady ? 'token-staking' : 'lp-farming'}`,
+                                        { scroll: false }
+                                    )
+                                }
+                            />
+                        ) : (
+                            <ComingSoon label="My Programs" />
+                        )}
+                        {farmingReady && <MyFarms />}
                     </TabsContent>
                 </Tabs>
 
@@ -219,13 +261,26 @@ function EarnContent() {
     )
 }
 
-export default function EarnPage() {
+function EarnSkeleton() {
     return (
-        <Suspense
-            fallback={
-                <div className="flex items-center justify-center min-h-screen">Loading...</div>
-            }
-        >
+        <div className="flex min-h-screen items-start justify-center p-4 pt-8">
+            <div className="w-full max-w-5xl space-y-4">
+                <div className="flex gap-4 border-b border-border/50 pb-4">
+                    <Bone className="h-5 w-20" />
+                    <Bone className="h-5 w-24" />
+                    <Bone className="h-5 w-28" />
+                </div>
+                <ProgramGroupSkeleton />
+            </div>
+        </div>
+    )
+}
+
+export default function EarnPage() {
+    // Which tabs exist depends on the chain, so nothing is drawn for a chain the wallet is not on.
+    if (!useWalletReady()) return <EarnSkeleton />
+    return (
+        <Suspense fallback={<EarnSkeleton />}>
             <EarnContent />
         </Suspense>
     )

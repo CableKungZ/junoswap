@@ -41,7 +41,7 @@ export function formatRewardAmount(value: bigint, decimals: number): string {
     if (value === 0n) return '0'
     const num = Number(value) / Math.pow(10, decimals)
     if (num === 0) return '0'
-    if (num >= 100) return num.toFixed(0)
+    if (num >= 100) return Math.round(num).toLocaleString('en-US')
     if (num >= 10) return num.toFixed(1)
     if (num >= 1) return num.toFixed(2)
     const leadingZeros = Math.max(0, -Math.floor(Math.log10(num)) - 1)
@@ -58,13 +58,14 @@ export function formatExactAmount(amount: bigint, decimals: number): string {
     })
 }
 
-/** Shared APR reading: thousands separated, one decimal, and a floor so 0.4% never reads as 0%. */
+/** Shared APR reading: thousands separated, one decimal, two below 1% so a small rate stays comparable. */
 export function formatAprPercent(apr: number | null | undefined): string {
     if (apr === null || apr === undefined || !Number.isFinite(apr)) return '—'
     if (apr >= 1000) return `${Math.round(apr).toLocaleString('en-US')}%`
     if (apr >= 1)
         return `${apr.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`
-    return apr > 0 ? '<1%' : '0%'
+    if (apr >= 0.01) return `${apr.toFixed(2)}%`
+    return apr > 0 ? '<0.01%' : '0%'
 }
 
 export function formatRateAmount(amount: number, symbol = ''): string {

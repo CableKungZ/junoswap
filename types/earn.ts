@@ -160,6 +160,9 @@ export interface Incentive extends IncentiveKey {
     program: EarnProgram
     totalRewardUnclaimed: bigint
     totalSecondsClaimedX128: bigint
+    /** juno-v3 only: the whole budget and the liquidity it is split between. */
+    totalReward?: bigint
+    stakedLiquidity?: bigint
     numberOfStakes: number
     rewardTokenInfo: Token
     poolToken0: Token
@@ -224,7 +227,7 @@ export type CreateIncentiveError =
     | 'DURATION_TOO_LONG'
 
 /** Filters are multi-select: an empty selection means no restriction. */
-export type FarmStatusFilter = 'active' | 'upcoming' | 'ended'
+export type FarmStatusFilter = 'all' | 'active' | 'upcoming' | 'ended'
 
 export type FarmOwnershipFilter = 'my-staked' | 'match-my-position'
 

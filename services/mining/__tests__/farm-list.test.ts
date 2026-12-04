@@ -8,6 +8,7 @@ import {
     getTotalPages,
     paginate,
     sortFarms,
+    sortFarmsEndedLast,
 } from '@/services/mining/farm-list'
 import { extractIncentiveCreatedAt } from '@/services/mining/incentives'
 import type { Incentive } from '@/types/earn'
@@ -87,8 +88,9 @@ describe('filterFarms', () => {
     })
 
     it('filters by status', () => {
-        const pick = (status: 'active' | 'upcoming' | 'ended') =>
+        const pick = (status: 'all' | 'active' | 'upcoming' | 'ended') =>
             ids(filterFarms(all, { status: [status], ownership: [] }, { now: NOW }))
+        expect(pick('all')).toEqual(['0xa', '0xb', '0xc'])
         expect(pick('active')).toEqual(['0xa'])
         expect(pick('upcoming')).toEqual(['0xb'])
         expect(pick('ended')).toEqual(['0xc'])
@@ -180,6 +182,21 @@ describe('filterMyFarms', () => {
 
     it('keeps every finished farm under ended, paid out or not', () => {
         expect(ids(filterMyFarms(all, 'ended', NOW))).toEqual(['0xc', '0xd'])
+    })
+})
+
+describe('sortFarmsEndedLast', () => {
+    it('keeps an ended farm below the rest even when its leftover reward is worth more', () => {
+        const list = [
+            farm({ id: '0xa', startTime: NOW - 2 * DAY, endTime: NOW - DAY }),
+            farm({ id: '0xb', startTime: NOW - DAY, endTime: NOW + DAY }),
+            farm({ id: '0xc', startTime: NOW + DAY, endTime: NOW + 2 * DAY }),
+        ]
+        const result = sortFarmsEndedLast(list, 'reward-value', {
+            now: NOW,
+            rewardValueUsd: { '0xa': 900, '0xb': 1, '0xc': 50 },
+        })
+        expect(ids(result)).toEqual(['0xc', '0xb', '0xa'])
     })
 })
 

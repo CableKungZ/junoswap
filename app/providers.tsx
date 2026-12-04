@@ -5,6 +5,7 @@ import { WagmiProvider } from 'wagmi'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ThemeProvider } from 'next-themes'
 import { wagmiConfig } from '@/lib/wagmi'
+import '@/hooks/useWalletReady' // starts watching before wagmi reconnects
 
 if (process.env.NODE_ENV === 'development' && typeof window !== 'undefined') {
     import('@locator/runtime').then((m) => m.default())

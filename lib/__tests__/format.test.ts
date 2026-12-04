@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest'
-import { formatAprPercent, formatChartPrice, formatExactAmount } from '@/lib/format'
+import {
+    formatAprPercent,
+    formatChartPrice,
+    formatExactAmount,
+    formatRewardAmount,
+} from '@/lib/format'
 
 describe('formatChartPrice', () => {
     it('expands leading zeros in full for tiny values', () => {
@@ -36,7 +41,8 @@ describe('formatAprPercent', () => {
         expect(formatAprPercent(12_345.6)).toBe('12,346%')
         expect(formatAprPercent(1234.5)).toBe('1,235%')
         expect(formatAprPercent(42.55)).toBe('42.6%')
-        expect(formatAprPercent(0.4)).toBe('<1%')
+        expect(formatAprPercent(0.4)).toBe('0.40%')
+        expect(formatAprPercent(0.004)).toBe('<0.01%')
         expect(formatAprPercent(0)).toBe('0%')
         expect(formatAprPercent(null)).toBe('—')
     })
@@ -47,5 +53,12 @@ describe('formatExactAmount', () => {
         expect(formatExactAmount(2000n * 10n ** 18n, 18)).toBe('2,000')
         expect(formatExactAmount(1_234_567n * 10n ** 18n, 18)).toBe('1,234,567')
         expect(formatExactAmount(1500000n, 6)).toBe('1.5')
+    })
+})
+
+describe('formatRewardAmount', () => {
+    it('separates thousands on large amounts', () => {
+        expect(formatRewardAmount(399_900_000n * 10n ** 18n, 18)).toBe('399,900,000')
+        expect(formatRewardAmount(15n * 10n ** 17n, 18)).toBe('1.50')
     })
 })

@@ -4,7 +4,9 @@ import { Suspense } from 'react'
 import { useParams, useSearchParams } from 'next/navigation'
 import { useChainId, useSwitchChain } from 'wagmi'
 import { Button } from '@/components/ui/button'
-import { StakingPools } from '@/components/earn/staking-pools'
+import { StakingPoolScreen } from '@/components/earn/staking-pools'
+import { ProgramDetailSkeleton } from '@/components/earn/program-list'
+import { useWalletReady } from '@/hooks/useWalletReady'
 import { getChainMetadata } from '@/lib/wagmi'
 import { parseChainId } from '@/lib/swap-params'
 
@@ -33,13 +35,20 @@ function StakingPoolPageContent() {
                         </Button>
                     </div>
                 )}
-                <StakingPools poolAddress={address} />
+                <StakingPoolScreen poolAddress={address} />
             </div>
         </div>
     )
 }
 
 export default function StakingPoolPage() {
+    // Otherwise it is looked up on the wrong chain first and flashes as missing.
+    if (!useWalletReady())
+        return (
+            <div className="mx-auto min-h-screen max-w-5xl p-4 pt-8">
+                <ProgramDetailSkeleton />
+            </div>
+        )
     return (
         <Suspense>
             <StakingPoolPageContent />
