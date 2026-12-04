@@ -15,6 +15,8 @@ interface SettingsMenuProps {
     deadlineMinutes?: number
     onSlippageChange: (slippage: number) => void
     onDeadlineChange?: (minutes: number) => void
+    /** When given, the trigger shows the slippage whenever it differs from this. */
+    defaultSlippage?: number
     keepAmountAfterSwap?: boolean
     onKeepAmountAfterSwapChange?: (enabled: boolean) => void
 }
@@ -34,9 +36,11 @@ export function SettingsMenu({
     deadlineMinutes,
     onSlippageChange,
     onDeadlineChange,
+    defaultSlippage,
     keepAmountAfterSwap,
     onKeepAmountAfterSwapChange,
 }: SettingsMenuProps) {
+    const showSlippageChip = defaultSlippage !== undefined && slippage !== defaultSlippage
     const showDeadline = deadlineMinutes != null && onDeadlineChange != null
     const showKeepAmount = keepAmountAfterSwap != null && onKeepAmountAfterSwapChange != null
     const [open, setOpen] = useState(false)
@@ -72,16 +76,17 @@ export function SettingsMenu({
             <PopoverTrigger asChild>
                 <Button
                     variant="ghost"
-                    size="icon"
+                    size={showSlippageChip ? 'sm' : 'icon'}
                     aria-label="Swap settings"
                     title="Swap settings"
                     className={cn(
-                        'h-8 w-8',
+                        showSlippageChip ? 'h-8 gap-1 px-2 text-xs' : 'h-8 w-8',
                         open
                             ? 'bg-accent text-accent-foreground'
                             : 'text-muted-foreground hover:text-foreground'
                     )}
                 >
+                    {showSlippageChip && <span>{slippage}% slippage</span>}
                     <Settings className="h-4 w-4" />
                 </Button>
             </PopoverTrigger>

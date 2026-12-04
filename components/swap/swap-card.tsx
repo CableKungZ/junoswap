@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Label } from '@/components/ui/label'
 import { Input } from '@/components/ui/input'
-import { useSwapStore } from '@/store/swap-store'
+import { DEFAULT_SLIPPAGE, useSwapStore } from '@/store/swap-store'
 import { useTokenBalance } from '@/hooks/useTokenBalance'
 import { useMultiDexQuotes } from '@/hooks/useMultiDexQuotes'
 import { useDebounce } from '@/hooks/useDebounce'
@@ -64,6 +64,8 @@ import {
     ArrowDownUp,
     ArrowRightLeft,
     CandlestickChart,
+    ChevronDown,
+    Fuel,
     RefreshCw,
 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -83,13 +85,10 @@ const isQuoteQuery = (q: Query) => QUOTE_QUERY_KEYS.has(q.queryKey[0] as string)
 
 const HINTS = {
     minReceived:
-        'The least you will get after slippage. If the price moves further, the swap reverts and only gas is spent.',
-    slippage:
-        'How far the price may move against you before the swap cancels. Change it in settings.',
+        'The least you will get after slippage (set in ⚙). If the price moves further, the swap reverts and only gas is spent.',
     priceImpact:
         "How much this trade moves the pool price, set by its size against the pool's liquidity.",
-    lpFee: 'Paid to the liquidity providers of the pool. Already included in the quote.',
-    frontendFee: 'Junoswap adds no fee on top. You pay only the pool fee and network gas.',
+    fees: "LP fee goes to the pool's liquidity providers and is already in the quote. Junoswap adds no fee on top.",
     route: 'The pools this swap passes through. Auto picks the best output across DEXes.',
     gas: 'Estimated network gas for this transaction at the current gas price. A first-time token approval costs extra.',
 }
@@ -117,6 +116,7 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
     // needsApproval would delete the step being watched.
     const [flowNeedsApproval, setFlowNeedsApproval] = useState(false)
     const [isRateFlipped, setIsRateFlipped] = useState(false)
+    const [showMore, setShowMore] = useState(false)
     const { tokens: chainTokens, isLoading: isLoadingTokens } = useChainTokens(chainId)
     const tokens = tokensOverride || chainTokens
     const { urlTokensPending } = useSwapUrlSync(tokens, isLoadingTokens)
@@ -620,14 +620,12 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
     const gasUnits = txGasEstimate ?? effectiveQuote?.gasEstimate
     const nativeToken = tokens.find((t) => isNativeToken(t.address as Address)) ?? null
     const gasCost = gasUnits && gasPrice ? gasUnits * gasPrice : null
-    const gasRow =
+    const gasNative =
         gasCost !== null && nativeToken
-            ? `≈ ${formatBalance(gasCost, nativeToken.decimals)} ${nativeToken.symbol}${
-                  formatUsd(usdValue(nativeToken, gasCost))
-                      ? ` (${formatUsd(usdValue(nativeToken, gasCost))})`
-                      : ''
-              }`
+            ? `${formatBalance(gasCost, nativeToken.decimals)} ${nativeToken.symbol}`
             : null
+    const gasUsd = formatUsd(usdValue(nativeToken, gasCost))
+    const gasShort = gasUsd ?? gasNative
 
     const aggRouterAddress = getAggRouterDeployment(chainId)?.address
     const { data: aggFeeBps } = useReadContract({
@@ -684,6 +682,43 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
         display: build(shortSymbol),
     })
     const showDetails = !!tokenIn && !!tokenOut && amountInBigInt > 0n && !isSameTokenSwap
+    const impactClass = cn(
+        impact === 'warn' && 'text-amber-600 dark:text-amber-400',
+        impact === 'block' && 'text-negative'
+    )
+    const feesNode = (
+        <>
+            {lpFeePct !== undefined && `LP ${lpFeePct.toFixed(2)}% · `}
+            {frontendFeeBps === undefined ? (
+                '...'
+            ) : frontendFeeBps === 0 ? (
+                <span className="text-positive">No frontend fee</span>
+            ) : (
+                `Frontend ${(frontendFeeBps / 100).toFixed(2)}%`
+            )}
+        </>
+    )
+    const dexName = (id: string) => DEX_REGISTRY[id]?.displayName ?? id
+    // One line per leg: share of the input (splits only), the DEXes it uses, its token path.
+    const routeLines = planLegs
+        ? planLegs.map((leg) => ({
+              percent: planLegs.length > 1 ? leg.percent : null,
+              dexes: [...new Set(leg.hops.map((h) => dexName(h.dexId)))].join(', '),
+              path: [symbolOf(leg.hops[0]!.tokenIn), ...leg.hops.map((h) => symbolOf(h.tokenOut))],
+          }))
+        : displayRoute && tokenIn && tokenOut
+          ? [
+                {
+                    percent: null,
+                    dexes: dexName(displayRoute.dexId),
+                    path: [
+                        tokenIn.symbol,
+                        ...displayRoute.route.intermediaryTokens.map((t) => t.symbol),
+                        tokenOut.symbol,
+                    ],
+                },
+            ]
+          : []
     const detailRow = (
         label: string,
         value: ReactNode | { text: string; display: string },
@@ -726,26 +761,19 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
                                 )
                             )}
                             {detailRow('Rate', '1:1')}
-                            {detailRow(
-                                'Frontend Fee',
-                                'No Fee',
-                                'text-positive',
-                                HINTS.frontendFee
-                            )}
-                            {detailRow('Network Fee', gasRow ?? '...', undefined, HINTS.gas)}
+                            {detailRow('Network fee', gasShort ?? '...', undefined, HINTS.gas)}
                         </CardContent>
                     </Card>
                 )}
                 {!isWrapUnwrap && amountOutRaw !== null && (
                     <Card className="bg-muted/50 p-1">
-                        <CardContent className="space-y-1 p-3 text-xs">
-                            <div className="flex justify-between">
-                                <span className="text-muted-foreground">Rate</span>
+                        <CardContent className="p-3 text-xs">
+                            <div className="flex items-center justify-between gap-2">
                                 <button
                                     type="button"
                                     className="flex min-w-0 items-center gap-1 font-medium hover:underline"
                                     onClick={() => setIsRateFlipped(!isRateFlipped)}
-                                    title="Click to flip rate"
+                                    aria-label="Flip rate"
                                 >
                                     <TruncatedText
                                         {...both((sym) =>
@@ -756,109 +784,98 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
                                     />
                                     <ArrowRightLeft className="h-3 w-3 shrink-0 text-muted-foreground" />
                                 </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setShowMore((v) => !v)}
+                                    aria-expanded={showMore}
+                                    aria-label={showMore ? 'Hide details' : 'Show details'}
+                                    className="flex shrink-0 items-center gap-2 text-muted-foreground hover:text-foreground"
+                                >
+                                    {/* Never hidden by collapsing once it matters. */}
+                                    {impact !== 'ok' && shownImpact !== undefined && (
+                                        <span className={cn('font-medium', impactClass)}>
+                                            PI {shownImpact.toFixed(2)}%
+                                        </span>
+                                    )}
+                                    {gasShort && (
+                                        <span className="flex items-center gap-1">
+                                            <Fuel className="h-3 w-3" />
+                                            {gasShort}
+                                        </span>
+                                    )}
+                                    <ChevronDown
+                                        className={cn(
+                                            'h-3.5 w-3.5 transition-transform',
+                                            showMore && 'rotate-180'
+                                        )}
+                                    />
+                                </button>
                             </div>
-                            {detailRow(
-                                'Min. Received',
-                                both(
-                                    (sym) =>
-                                        `${formatDisplayAmount(amountOutMinimum, tokenOut!.decimals)} ${sym(tokenOut!.symbol)}`
-                                ),
-                                undefined,
-                                HINTS.minReceived
-                            )}
-                            {detailRow(
-                                'Max Slippage',
-                                `${settings.slippage}%`,
-                                undefined,
-                                HINTS.slippage
-                            )}
-                            {detailRow(
-                                'Price Impact',
-                                shownImpact === undefined
-                                    ? useAggPath && !aggRef
-                                        ? '...'
-                                        : '—'
-                                    : `${shownImpact < 0.01 ? '<0.01' : shownImpact.toFixed(2)}%`,
-                                cn(
-                                    impact === 'warn' && 'text-amber-600 dark:text-amber-400',
-                                    impact === 'block' && 'text-negative'
-                                ),
-                                HINTS.priceImpact
-                            )}
-                            {detailRow(
-                                'LP Fee',
-                                lpFeePct === undefined ? '—' : `${lpFeePct.toFixed(2)}%`,
-                                undefined,
-                                HINTS.lpFee
-                            )}
-                            {detailRow(
-                                'Frontend Fee',
-                                frontendFeeBps === undefined
-                                    ? '...'
-                                    : frontendFeeBps === 0
-                                      ? 'No Fee'
-                                      : `${(frontendFeeBps / 100).toFixed(2)}%`,
-                                frontendFeeBps === 0 ? 'text-positive' : undefined,
-                                HINTS.frontendFee
-                            )}
-                            {detailRow('Network Fee', gasRow ?? '...', undefined, HINTS.gas)}
-                            {planLegs ? (
-                                <div className="flex justify-between items-start gap-2">
-                                    <span className="flex items-center gap-1 text-muted-foreground">
-                                        Route
-                                        <InfoHint content={HINTS.route} />
-                                    </span>
-                                    <div className="flex min-w-0 flex-col items-end gap-0.5">
-                                        {planLegs.map((leg, i) => (
-                                            <span
-                                                key={i}
-                                                className="font-medium flex items-center gap-1 flex-wrap justify-end text-xs"
-                                            >
-                                                {planLegs.length > 1 && (
-                                                    <span className="text-muted-foreground">
-                                                        {leg.percent}%
-                                                    </span>
-                                                )}
-                                                {leg.hops.map((h, j) => (
-                                                    <Fragment key={j}>
-                                                        {j === 0 && sym(symbolOf(h.tokenIn))}
-                                                        <span className="text-muted-foreground">
-                                                            →
-                                                        </span>
-                                                        <span className="text-[10px] uppercase text-muted-foreground">
-                                                            {h.dexId}
-                                                        </span>
-                                                        sym(symbolOf(h.tokenOut))
-                                                    </Fragment>
-                                                ))}
-                                            </span>
-                                        ))}
-                                    </div>
-                                </div>
-                            ) : (
-                                displayRoute && (
-                                    <div className="flex justify-between items-center gap-2">
-                                        <span className="flex items-center gap-1 text-muted-foreground">
+                            {showMore && (
+                                <div className="mt-2 space-y-1 border-t border-border/60 pt-2">
+                                    {detailRow(
+                                        `Min. received (${settings.slippage}% slippage)`,
+                                        both(
+                                            (sym) =>
+                                                `${formatDisplayAmount(amountOutMinimum, tokenOut!.decimals)} ${sym(tokenOut!.symbol)}`
+                                        ),
+                                        undefined,
+                                        HINTS.minReceived
+                                    )}
+                                    {detailRow(
+                                        'Price impact',
+                                        shownImpact === undefined
+                                            ? useAggPath && !aggRef
+                                                ? '...'
+                                                : '—'
+                                            : `${shownImpact < 0.01 ? '<0.01' : shownImpact.toFixed(2)}%`,
+                                        impactClass,
+                                        HINTS.priceImpact
+                                    )}
+                                    {detailRow('Fees', feesNode, undefined, HINTS.fees)}
+                                    {detailRow(
+                                        'Network fee',
+                                        gasNative
+                                            ? `${gasNative}${gasUsd ? ` (${gasUsd})` : ''}`
+                                            : '...',
+                                        undefined,
+                                        HINTS.gas
+                                    )}
+                                    <div className="flex items-start justify-between gap-2">
+                                        <span className="flex shrink-0 items-center gap-1 text-muted-foreground">
                                             Route
                                             <InfoHint content={HINTS.route} />
                                         </span>
-                                        <span className="flex min-w-0 flex-wrap items-center justify-end gap-1 font-medium">
-                                            <span className="text-[10px] uppercase text-muted-foreground">
-                                                {displayRoute.dexId}
-                                            </span>
-                                            <span className="text-muted-foreground">•</span>
-                                            {sym(tokenIn!.symbol)}
-                                            {displayRoute.route.intermediaryTokens.map((t) => (
-                                                <Fragment key={t.address}>
-                                                    <span className="text-muted-foreground">→</span>
-                                                    {sym(t.symbol)}
-                                                </Fragment>
+                                        <div className="flex min-w-0 flex-col items-end gap-0.5 font-medium">
+                                            {routeLines.map((line, i) => (
+                                                <span
+                                                    key={i}
+                                                    className="flex min-w-0 flex-wrap items-center justify-end gap-1"
+                                                >
+                                                    {line.percent !== null && (
+                                                        <span className="text-muted-foreground">
+                                                            {line.percent}%
+                                                        </span>
+                                                    )}
+                                                    <span className="text-muted-foreground">
+                                                        {line.dexes}
+                                                    </span>
+                                                    <span className="text-muted-foreground">·</span>
+                                                    {line.path.map((symbol, j) => (
+                                                        <Fragment key={j}>
+                                                            {j > 0 && (
+                                                                <span className="text-muted-foreground">
+                                                                    →
+                                                                </span>
+                                                            )}
+                                                            {sym(symbol)}
+                                                        </Fragment>
+                                                    ))}
+                                                </span>
                                             ))}
-                                            <span className="text-muted-foreground">→</span>
-                                            {sym(tokenOut!.symbol)}
-                                        </span>
+                                        </div>
                                     </div>
-                                )
+                                </div>
                             )}
                         </CardContent>
                     </Card>
@@ -955,6 +972,7 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
                         )}
                         <SettingsMenu
                             slippage={settings.slippage}
+                            defaultSlippage={DEFAULT_SLIPPAGE}
                             deadlineMinutes={settings.deadlineMinutes}
                             onSlippageChange={setSlippage}
                             onDeadlineChange={setDeadlineMinutes}

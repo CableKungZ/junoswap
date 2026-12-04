@@ -36,8 +36,10 @@ interface SwapStore extends SwapState {
     reset: () => void
 }
 
+export const DEFAULT_SLIPPAGE = 0.5
+
 const defaultSettings: SwapSettings = {
-    slippage: 0.5,
+    slippage: DEFAULT_SLIPPAGE,
     slippagePreset: '0.5',
     deadlineMinutes: 20,
     expertMode: false,
