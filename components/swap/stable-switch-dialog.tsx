@@ -31,7 +31,10 @@ export function StableSwitchDialog({
     currentOut: bigint | null
     /** Price impact (%) of the current route, to tell a thin pool from a depeg. */
     currentImpact: number | undefined
-    /** The DEX the offer is from; null for the best route overall (asked before a swap). */
+    /**
+     * The DEX the offer is from, with `currentOut` that DEX's own quote in the selected coin;
+     * null for the best route overall against the current one (asked before a swap).
+     */
     source: string | null
     onSwitch: () => void
     onKeep: () => void
@@ -69,12 +72,15 @@ export function StableSwitchDialog({
                 </DialogHeader>
                 <p className="text-sm text-muted-foreground">
                     {source
-                        ? `${source} has no ${mine} route for this amount; it pays in `
+                        ? currentOut
+                            ? `On ${source}, you get ${altWins ? 'more' : 'less'} in `
+                            : `${source} has no ${mine} route for this amount; it pays in `
                         : 'You get more in '}
                     <span className="font-medium text-foreground">{alt}</span>, a different token
                     from the <span className="font-medium text-foreground">{mine}</span> you
                     selected.
-                    {!altWins && ` It pays ${(-gain!).toFixed(2)}% less than your current route.`}
+                    {!altWins &&
+                        ` It pays ${(-gain!).toFixed(2)}% less than ${source ? `${mine} there` : 'your current route'}.`}
                 </p>
                 <div className="space-y-1.5 text-sm">
                     {row(
@@ -83,7 +89,7 @@ export function StableSwitchDialog({
                         altWins
                     )}
                     {row(
-                        `${mine} (current)`,
+                        source ? `${mine} on ${source}` : `${mine} (current)`,
                         currentOut ? formatDisplayAmount(currentOut, current.decimals) : 'No route',
                         !altWins
                     )}

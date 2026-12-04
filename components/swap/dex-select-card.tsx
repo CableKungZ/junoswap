@@ -7,7 +7,7 @@ import { useSwapStore } from '@/store/swap-store'
 import { useMultiDexQuotes } from '@/hooks/useMultiDexQuotes'
 import { useDebounce } from '@/hooks/useDebounce'
 import { useStablecoinAlternatives } from '@/hooks/useStablecoinAlternatives'
-import { bestAltForDex } from '@/lib/swap-ui'
+import { bestAltForDex, gainPct, MIN_STABLE_SUGGEST_PCT } from '@/lib/swap-ui'
 import { getDexes } from '@coshi190/juno-moneta-sdk'
 import { DEX_REGISTRY } from '@/lib/dex-meta'
 import { percentDiff } from '@/lib/routing-config'
@@ -177,48 +177,90 @@ export function DexSelectCard() {
                         const isSelected = !aggActive && dex.id === selectedDex
                         const isBest = !aggActive && bestQuoteDex === dex.id
                         const q = dexQuotes[dex.id]
-                        const alt = q?.quote ? null : altFor(dex.id)
+                        const ownAlt = altFor(dex.id)
+                        // No quote in the selected coin: the other stable takes its place.
+                        const alt = q?.quote ? null : ownAlt
+                        // A quote, but another stable pays more on this same DEX: offer it below.
+                        const gain =
+                            q?.quote && ownAlt && tokenOut
+                                ? gainPct(
+                                      q.quote.amountOut,
+                                      tokenOut.decimals,
+                                      ownAlt.amountOut,
+                                      ownAlt.token.decimals
+                                  )
+                                : null
+                        const better =
+                            ownAlt && gain !== null && gain >= MIN_STABLE_SUGGEST_PCT
+                                ? ownAlt
+                                : null
                         // Nothing to select: no quote for this pair/amount and no other stable.
                         const noRoute = !!q && !q.isLoading && !q.quote && !alt
                         return (
-                            <button
-                                key={dex.id}
-                                type="button"
-                                disabled={noRoute}
-                                onClick={() => {
-                                    if (alt) {
-                                        setStableSwitch({ ...alt, dexId: dex.id })
-                                        return
-                                    }
-                                    setAutoSelectBestDex(false)
-                                    setSelectedDex(dex.id)
-                                }}
-                                className={cn(
-                                    'w-full rounded-lg px-2.5 py-2 text-left transition-colors',
-                                    isSelected
-                                        ? 'bg-muted/50 ring-1 ring-inset ring-positive/30'
-                                        : noRoute
-                                          ? 'cursor-default'
-                                          : 'hover:bg-muted/40'
-                                )}
-                            >
-                                <div className="flex items-center justify-between gap-2">
-                                    <div className="flex shrink-0 items-center gap-1.5">
-                                        <span
-                                            className={cn(
-                                                'truncate text-xs',
-                                                isSelected
-                                                    ? 'font-medium text-foreground'
-                                                    : 'text-muted-foreground'
-                                            )}
-                                        >
-                                            {dex.displayName}
-                                        </span>
-                                        {isBest ? BEST_TAG : renderDiff(dex.id)}
+                            <div key={dex.id}>
+                                <button
+                                    type="button"
+                                    disabled={noRoute}
+                                    onClick={() => {
+                                        if (alt) {
+                                            setStableSwitch({ ...alt, dexId: dex.id })
+                                            return
+                                        }
+                                        setAutoSelectBestDex(false)
+                                        setSelectedDex(dex.id)
+                                    }}
+                                    className={cn(
+                                        'w-full rounded-lg px-2.5 py-2 text-left transition-colors',
+                                        isSelected
+                                            ? 'bg-muted/50 ring-1 ring-inset ring-positive/30'
+                                            : noRoute
+                                              ? 'cursor-default'
+                                              : 'hover:bg-muted/40'
+                                    )}
+                                >
+                                    <div className="flex items-center justify-between gap-2">
+                                        <div className="flex shrink-0 items-center gap-1.5">
+                                            <span
+                                                className={cn(
+                                                    'truncate text-xs',
+                                                    isSelected
+                                                        ? 'font-medium text-foreground'
+                                                        : 'text-muted-foreground'
+                                                )}
+                                            >
+                                                {dex.displayName}
+                                            </span>
+                                            {isBest ? BEST_TAG : renderDiff(dex.id)}
+                                        </div>
+                                        <span className="min-w-0">{renderQuote(dex.id)}</span>
                                     </div>
-                                    <span className="min-w-0">{renderQuote(dex.id)}</span>
-                                </div>
-                            </button>
+                                </button>
+                                {better && (
+                                    <div className="flex justify-end px-2.5">
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                setStableSwitch({ ...better, dexId: dex.id })
+                                            }
+                                            className="flex min-w-0 items-center gap-1 rounded px-1 text-[11px] tabular-nums text-muted-foreground hover:text-foreground"
+                                        >
+                                            or
+                                            <span className="truncate">
+                                                {formatDisplayAmount(
+                                                    better.amountOut,
+                                                    better.token.decimals
+                                                )}
+                                            </span>
+                                            <span className="shrink-0 rounded bg-amber-500/15 px-1 font-medium text-amber-600 dark:text-amber-400">
+                                                {shortSymbol(better.token.symbol)}
+                                            </span>
+                                            <span className="text-positive">
+                                                (+{gain!.toFixed(2)}%)
+                                            </span>
+                                        </button>
+                                    </div>
+                                )}
+                            </div>
                         )
                     })}
                 </div>

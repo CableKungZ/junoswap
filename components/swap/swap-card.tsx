@@ -1222,8 +1222,16 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
                     <StableSwitchDialog
                         offer={stableSwitch}
                         current={tokenOut}
-                        currentOut={amountOutRaw}
-                        currentImpact={shownImpact}
+                        currentOut={
+                            stableSwitch.dexId
+                                ? (dexQuotes[stableSwitch.dexId]?.quote?.amountOut ?? null)
+                                : amountOutRaw
+                        }
+                        currentImpact={
+                            stableSwitch.dexId
+                                ? dexQuotes[stableSwitch.dexId]?.priceImpact
+                                : shownImpact
+                        }
                         source={stableSwitch.dexId ? dexLabel(stableSwitch.dexId) : null}
                         onClose={() => setStableSwitch(null)}
                         onSwitch={() => {
