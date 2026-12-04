@@ -7,7 +7,7 @@ import { useSwapStore } from '@/store/swap-store'
 import { useMultiDexQuotes } from '@/hooks/useMultiDexQuotes'
 import { useDebounce } from '@/hooks/useDebounce'
 import { useStablecoinAlternatives } from '@/hooks/useStablecoinAlternatives'
-import { gainPct } from '@/lib/swap-ui'
+import { bestAltForDex } from '@/lib/swap-ui'
 import { getDexes } from '@coshi190/juno-moneta-sdk'
 import { DEX_REGISTRY } from '@/lib/dex-meta'
 import { percentDiff } from '@/lib/routing-config'
@@ -60,28 +60,38 @@ export function DexSelectCard() {
         amountIn: amountInBigInt,
         enabled: !!tokenOut,
     })
-    // With "Any stablecoin" on, a DEX with no route to the selected stable shows its best
-    // output in another one instead; picking it asks before switching the token.
-    const altFor = (dexId: string) => {
-        if (!settings.anyStablecoin) return null
-        let best: { token: (typeof stableAlts)[number]['token']; amountOut: bigint } | null = null
-        for (const a of stableAlts) {
-            const out = a.byDex[dexId]
-            if (
-                out &&
-                (!best || gainPct(best.amountOut, best.token.decimals, out, a.token.decimals) > 0)
-            ) {
-                best = { token: a.token, amountOut: out }
-            }
-        }
-        return best
-    }
     const aggActive = aggRouteKind !== null && aggPredictedOut !== null
+    const bestOut = aggActive
+        ? aggPredictedOut
+        : bestQuoteDex
+          ? (dexQuotes[bestQuoteDex]?.quote?.amountOut ?? null)
+          : null
+    // With "Any stablecoin" on, a DEX with no route to the selected stable shows its best
+    // output in another one instead, but only when that beats what the selected stable already
+    // gets: a worse coin is never worth switching to. Picking it asks before switching.
+    const altFor = (dexId: string) =>
+        settings.anyStablecoin && tokenOut
+            ? bestAltForDex(
+                  stableAlts,
+                  dexId,
+                  bestOut ? { amountOut: bestOut, decimals: tokenOut.decimals } : null
+              )
+            : null
+    // A manual pick that can't quote this pair/amount falls back to the best DEX, instead of
+    // leaving the card on "No route found" while another DEX has one.
+    const selectedHasNoQuote = (() => {
+        const q = dexQuotes[selectedDex]
+        return !!q && !q.isLoading && !q.quote
+    })()
     useEffect(() => {
-        if (settings?.autoSelectBestDex && bestQuoteDex && bestQuoteDex !== selectedDex) {
+        if (
+            (settings?.autoSelectBestDex || selectedHasNoQuote) &&
+            bestQuoteDex &&
+            bestQuoteDex !== selectedDex
+        ) {
             setSelectedDex(bestQuoteDex)
         }
-    }, [bestQuoteDex, selectedDex, setSelectedDex, settings?.autoSelectBestDex])
+    }, [bestQuoteDex, selectedDex, setSelectedDex, settings?.autoSelectBestDex, selectedHasNoQuote])
     const availableDexs = Object.values(DEX_REGISTRY).filter((dex) =>
         supportedDexs.includes(dex.id)
     )
@@ -177,12 +187,16 @@ export function DexSelectCard() {
                     {availableDexs.map((dex) => {
                         const isSelected = !aggActive && dex.id === selectedDex
                         const isBest = !aggActive && bestQuoteDex === dex.id
+                        const q = dexQuotes[dex.id]
+                        const alt = q?.quote ? null : altFor(dex.id)
+                        // Nothing to select: no quote for this pair/amount and no other stable.
+                        const noRoute = !!q && !q.isLoading && !q.quote && !alt
                         return (
                             <button
                                 key={dex.id}
                                 type="button"
+                                disabled={noRoute}
                                 onClick={() => {
-                                    const alt = dexQuotes[dex.id]?.quote ? null : altFor(dex.id)
                                     if (alt) {
                                         setStableSwitch({ ...alt, dexId: dex.id })
                                         return
@@ -194,7 +208,9 @@ export function DexSelectCard() {
                                     'w-full rounded-lg px-2.5 py-2 text-left transition-colors',
                                     isSelected
                                         ? 'bg-muted/50 ring-1 ring-inset ring-positive/30'
-                                        : 'hover:bg-muted/40'
+                                        : noRoute
+                                          ? 'cursor-default'
+                                          : 'hover:bg-muted/40'
                                 )}
                             >
                                 <div className="flex items-center justify-between gap-2">

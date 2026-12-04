@@ -40,6 +40,8 @@ export function StableSwitchDialog({
         ? gainPct(currentOut, current.decimals, offer.amountOut, offer.token.decimals)
         : null
     const pegDoubt = gain !== null && gain > STABLE_PEG_DOUBT_PCT
+    // The quotes can move between listing the offer and opening this, so never assume it still wins.
+    const altWins = gain === null || gain >= 0
     const row = (symbol: string, amount: string, highlight: boolean) => (
         <div
             className={cn(
@@ -59,21 +61,24 @@ export function StableSwitchDialog({
                     <DialogTitle>Receive {alt} instead?</DialogTitle>
                 </DialogHeader>
                 <p className="text-sm text-muted-foreground">
-                    {source ? `${source} only has a route to ` : 'You get more in '}
+                    {source
+                        ? `${source} has no ${mine} route for this amount; it pays in `
+                        : 'You get more in '}
                     <span className="font-medium text-foreground">{alt}</span>, a different token
                     from the <span className="font-medium text-foreground">{mine}</span> you
                     selected.
+                    {!altWins && ` It pays ${(-gain!).toFixed(2)}% less than your current route.`}
                 </p>
                 <div className="space-y-1.5 text-sm">
                     {row(
                         alt,
-                        `${formatDisplayAmount(offer.amountOut, offer.token.decimals)}${gain !== null ? ` (+${gain.toFixed(2)}%)` : ''}`,
-                        true
+                        `${formatDisplayAmount(offer.amountOut, offer.token.decimals)}${gain !== null ? ` (${gain >= 0 ? '+' : ''}${gain.toFixed(2)}%)` : ''}`,
+                        altWins
                     )}
                     {row(
                         mine,
                         currentOut ? formatDisplayAmount(currentOut, current.decimals) : 'No route',
-                        false
+                        !altWins
                     )}
                 </div>
                 <p
@@ -88,10 +93,15 @@ export function StableSwitchDialog({
                         : 'Compared at $1 each. Stablecoins are separate tokens: bridged ones carry bridge risk.'}
                 </p>
                 <DialogFooter className="gap-2 sm:gap-0">
-                    <Button variant="outline" onClick={source ? onClose : onKeep}>
+                    <Button
+                        variant={altWins ? 'outline' : 'default'}
+                        onClick={source ? onClose : onKeep}
+                    >
                         {source ? 'Cancel' : `Keep ${mine}`}
                     </Button>
-                    <Button onClick={onSwitch}>Switch to {alt}</Button>
+                    <Button variant={altWins ? 'default' : 'outline'} onClick={onSwitch}>
+                        Switch to {alt}
+                    </Button>
                 </DialogFooter>
             </DialogContent>
         </Dialog>
