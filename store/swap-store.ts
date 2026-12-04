@@ -55,8 +55,8 @@ const defaultSettings: SwapSettings = {
     deadlineMinutes: 20,
     expertMode: false,
     autoSelectBestDex: true,
-    keepAmountAfterSwap: false,
-    anyStablecoin: false,
+    keepAmountAfterSwap: true,
+    anyStablecoin: true,
 }
 
 const initialState: SwapState = {
@@ -184,6 +184,20 @@ export const useSwapStore = create<SwapStore>()(
             }),
             {
                 name: 'junoswap-swap-store',
+                // v1: keep-amount and any-stablecoin became on by default; switch them on for
+                // visitors who stored the old defaults.
+                version: 1,
+                migrate: (persisted, version) => {
+                    const state = persisted as Partial<SwapStore>
+                    if (version < 1 && state.settings) {
+                        state.settings = {
+                            ...state.settings,
+                            keepAmountAfterSwap: true,
+                            anyStablecoin: true,
+                        }
+                    }
+                    return state as SwapStore
+                },
                 partialize: (state) => ({
                     settings: state.settings,
                 }),
