@@ -793,7 +793,7 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
                     </Card>
                 )}
                 {!isWrapUnwrap && amountOutRaw !== null && (
-                    <Card className="bg-muted/50 p-1">
+                    <Card className="bg-muted/50 p-1" data-guide="swap-quote-details">
                         <CardContent className="p-3 text-xs">
                             <div className="flex items-center justify-between gap-2">
                                 <button

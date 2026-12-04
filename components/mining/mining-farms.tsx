@@ -404,7 +404,7 @@ export function MiningFarms({
                     action={createButton}
                 />
             ) : (
-                <div className="space-y-3">
+                <div className="space-y-3" data-guide="earn-farm-list">
                     {groups.map(({ key, items }) => (
                         <ProgramGroupLink
                             key={key}

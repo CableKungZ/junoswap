@@ -83,6 +83,7 @@ export function SettingsMenu({
                     size={showSlippageChip ? 'sm' : 'icon'}
                     aria-label="Swap settings"
                     title="Swap settings"
+                    data-guide="swap-settings"
                     className={cn(
                         showSlippageChip ? 'h-8 gap-1 px-2 text-xs' : 'h-8 w-8',
                         open
@@ -94,7 +95,11 @@ export function SettingsMenu({
                     <Settings className="h-4 w-4" />
                 </Button>
             </PopoverTrigger>
-            <PopoverContent align="end" className="w-64 p-3 space-y-3">
+            <PopoverContent
+                align="end"
+                className="w-64 p-3 space-y-3"
+                data-guide="swap-settings-panel"
+            >
                 <div className="space-y-1.5">
                     <div className="flex items-center justify-between">
                         <span className="text-xs text-muted-foreground">Max slippage</span>
