@@ -8,6 +8,7 @@ import { getExplorerTxUrl } from '@/lib/explorer'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { TxStageFlow } from '@/components/ui/tx-stage'
+import { TruncatedText } from '@/components/ui/hint'
 import { useUiPrefsStore } from '@/store/ui-prefs-store'
 import {
     autoRunIndex,
@@ -339,15 +340,13 @@ export function TxFlowDialog({
                                     >
                                         <StepGlyph phase={step.phase} />
                                     </span>
-                                    <span
-                                        title={step.label}
+                                    <TruncatedText
+                                        text={step.label}
                                         className={cn(
-                                            'min-w-0 truncate text-sm font-medium',
+                                            'min-w-0 text-sm font-medium',
                                             step.phase === 'idle' && 'text-muted-foreground'
                                         )}
-                                    >
-                                        {step.label}
-                                    </span>
+                                    />
                                     <span className="font-mono text-[11.5px] text-muted-foreground">
                                         {step.hash
                                             ? `${step.hash.slice(0, 6)}…${step.hash.slice(-3)}`

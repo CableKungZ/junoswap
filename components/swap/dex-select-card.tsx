@@ -9,8 +9,9 @@ import { useDebounce } from '@/hooks/useDebounce'
 import { getDexes } from '@coshi190/juno-moneta-sdk'
 import { DEX_REGISTRY } from '@/lib/dex-meta'
 import { percentDiff } from '@/lib/routing-config'
-import { formatDisplayAmount } from '@/lib/tokens'
+import { formatDisplayAmount, shortSymbol } from '@/lib/tokens'
 import { Card, CardContent } from '@/components/ui/card'
+import { TruncatedText } from '@/components/ui/hint'
 import { cn } from '@/lib/utils'
 
 const BEST_TAG = (
@@ -76,7 +77,7 @@ export function DexSelectCard() {
         return (
             <span className="block truncate text-right text-xs tabular-nums text-foreground/80">
                 {formatDisplayAmount(quoteData.quote.amountOut, tokenOut.decimals)}{' '}
-                <span title={tokenOut.symbol}>{tokenOut.symbol}</span>
+                <TruncatedText text={tokenOut.symbol} display={shortSymbol(tokenOut.symbol)} />
             </span>
         )
     }
@@ -122,15 +123,18 @@ export function DexSelectCard() {
                 <div className="space-y-1">
                     {aggActive && tokenOut && (
                         <div className="flex items-center justify-between gap-2 rounded-lg bg-positive/[0.05] px-2.5 py-2 ring-1 ring-inset ring-positive/30">
-                            <div className="flex min-w-0 items-center gap-1.5">
-                                <span className="truncate text-xs font-medium text-foreground">
+                            <div className="flex shrink-0 items-center gap-1.5">
+                                <span className="text-xs font-medium text-foreground">
                                     Junoswap Aggregator
                                 </span>
                                 {BEST_TAG}
                             </div>
                             <span className="min-w-0 truncate text-xs tabular-nums text-foreground/80">
                                 {formatDisplayAmount(aggPredictedOut!, tokenOut.decimals)}{' '}
-                                {tokenOut.symbol}
+                                <TruncatedText
+                                    text={tokenOut.symbol}
+                                    display={shortSymbol(tokenOut.symbol)}
+                                />
                             </span>
                         </div>
                     )}
@@ -153,7 +157,7 @@ export function DexSelectCard() {
                                 )}
                             >
                                 <div className="flex items-center justify-between gap-2">
-                                    <div className="flex min-w-0 items-center gap-1.5">
+                                    <div className="flex shrink-0 items-center gap-1.5">
                                         <span
                                             className={cn(
                                                 'truncate text-xs',

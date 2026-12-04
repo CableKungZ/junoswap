@@ -19,6 +19,7 @@ import { Input } from '@/components/ui/input'
 import { TokenIcon, TokenIconSkeleton } from '@/components/ui/token-icon'
 import { EmptyState } from '@/components/ui/empty-state'
 import { ChevronDown, Search, Copy, Loader2, Trash2, Plus, ArrowLeft } from 'lucide-react'
+import { TruncatedText } from '@/components/ui/hint'
 import { cn } from '@/lib/utils'
 import { formatBalance, isValidTokenAddress } from '@/lib/tokens'
 import { INTERMEDIARY_TOKENS } from '@/lib/routing-config'
@@ -79,9 +80,7 @@ function ImportTokenRow({ address, chainId, onImport }: ImportTokenRowProps) {
         >
             <TokenIcon src={token.logo} symbol={token.symbol} size="sm" />
             <div className="min-w-0 flex-1 text-left">
-                <div className="truncate text-sm font-medium" title={token.symbol}>
-                    {token.symbol}
-                </div>
+                <TruncatedText text={token.symbol} className="block text-sm font-medium" />
                 <div className="truncate text-xs text-muted-foreground">
                     {token.name || truncateAddress(token.address)}
                 </div>
@@ -251,9 +250,7 @@ function TokenList({ tokens, selectedToken, disabledToken, onSelect }: TokenList
                                 )}
                             >
                                 <TokenIcon src={token.logo} symbol={token.symbol} size="xs" />
-                                <span className="max-w-[5rem] truncate" title={token.symbol}>
-                                    {token.symbol}
-                                </span>
+                                <TruncatedText text={token.symbol} className="max-w-[5rem]" />
                             </button>
                         )
                     })}
@@ -334,19 +331,15 @@ function TokenList({ tokens, selectedToken, disabledToken, onSelect }: TokenList
                                                         : 'font-medium'
                                                 )}
                                             >
-                                                <span
-                                                    title={token.symbol}
-                                                    className="max-w-[10rem] shrink-0 truncate"
-                                                >
-                                                    {token.symbol}
-                                                </span>
+                                                <TruncatedText
+                                                    text={token.symbol}
+                                                    className="max-w-[10rem] shrink-0"
+                                                />
                                                 {token.name && token.name !== token.symbol && (
-                                                    <span
-                                                        title={token.name}
-                                                        className="ml-1.5 truncate text-xs font-normal text-muted-foreground"
-                                                    >
-                                                        {token.name}
-                                                    </span>
+                                                    <TruncatedText
+                                                        text={token.name}
+                                                        className="ml-1.5 text-xs font-normal text-muted-foreground"
+                                                    />
                                                 )}
                                             </div>
                                             <div className="flex items-center gap-1 text-xs text-muted-foreground">
@@ -432,12 +425,10 @@ export function TokenSelect({
                     {token ? (
                         <div className="flex items-center gap-2">
                             <TokenIcon src={token.logo} symbol={token.symbol} size="xs" />
-                            <span
-                                className="max-w-[6rem] truncate font-medium"
-                                title={token.symbol}
-                            >
-                                {token.symbol}
-                            </span>
+                            <TruncatedText
+                                text={token.symbol}
+                                className="max-w-[6rem] font-medium"
+                            />
                         </div>
                     ) : (
                         'Select'

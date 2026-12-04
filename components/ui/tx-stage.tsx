@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils'
 import { formatFeeTier } from '@/lib/liquidity-helpers'
 import { getExplorerTxUrl } from '@/lib/explorer'
 import { TokenIcon } from '@/components/ui/token-icon'
+import { TruncatedText } from '@/components/ui/hint'
 import { formatStageText, type TxPhase } from '@/lib/tx-flow'
 
 interface TokenRef {
@@ -158,12 +159,10 @@ function Side({ side }: { side: TxSide }) {
                 </span>
             )}
             <Amount side={side} />
-            <span
-                title={side.kind === 'token' ? side.token.symbol : side.label}
-                className="max-w-full truncate font-mono text-[10.5px] uppercase tracking-wider text-muted-foreground"
-            >
-                {side.kind === 'token' ? side.token.symbol : side.label}
-            </span>
+            <TruncatedText
+                text={side.kind === 'token' ? side.token.symbol : side.label}
+                className="max-w-full font-mono text-[10.5px] uppercase tracking-wider text-muted-foreground"
+            />
             {side.kind === 'contract' && side.address && (
                 <span
                     title={side.address}
@@ -361,9 +360,11 @@ export function TxStageRecord({ phase, rows, hash, chainId }: TxStageRecordProps
                         <span className="font-mono text-[10.5px] uppercase tracking-wider text-muted-foreground">
                             {label}
                         </span>
-                        <span title={value} className="min-w-0 truncate font-semibold tabular-nums">
-                            {formatStageText(value)}
-                        </span>
+                        <TruncatedText
+                            text={value}
+                            display={formatStageText(value)}
+                            className="min-w-0 font-semibold tabular-nums"
+                        />
                     </div>
                 ))}
             </div>

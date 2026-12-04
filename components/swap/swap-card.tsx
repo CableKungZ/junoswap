@@ -39,6 +39,7 @@ import {
     priceImpactLevel,
     routeLpFeePercent,
     spendableAmount,
+    type SwapButtonInput,
 } from '@/lib/swap-ui'
 import { DEX_REGISTRY } from '@/lib/dex-meta'
 import type { RouteQuote as RouteQuoteT } from '@/types/routing'
@@ -50,11 +51,12 @@ import {
     isSameToken,
     getWrapOperation,
     getSwapAddress,
+    shortSymbol,
 } from '@/lib/tokens'
 import { ConnectModal } from '@/components/web3/connect-modal'
 import { toastError } from '@/lib/toast'
 import type { RouteQuote } from '@/types/routing'
-import { InfoHint } from '@/components/ui/hint'
+import { InfoHint, TruncatedText } from '@/components/ui/hint'
 import { TokenSelect } from './token-select'
 import { SettingsMenu } from './settings-menu'
 import {
@@ -490,8 +492,8 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
         swapSteps.push(
             actionStep({
                 label: isKubUnwrapDirect
-                    ? `Unwrap ${tokenIn.symbol}`
-                    : `Swap ${tokenIn.symbol} for ${tokenOut.symbol}`,
+                    ? `Unwrap ${shortSymbol(tokenIn.symbol)}`
+                    : `Swap ${shortSymbol(tokenIn.symbol)} for ${shortSymbol(tokenOut.symbol)}`,
                 flags: {
                     isPending: isPreparing || isExecuting,
                     isConfirming: !!isConfirmingSwap,
@@ -512,7 +514,7 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
         if (skipUnwrap && !isKubUnwrapDirect) {
             swapSteps.push(
                 actionStep({
-                    label: `Unwrap to ${tokenOut.symbol}`,
+                    label: `Unwrap to ${shortSymbol(tokenOut.symbol)}`,
                     flags: {
                         isPending: isApprovingUnwrap || isWithdrawing,
                         isConfirming: isConfirmingUnwrapApproval || isConfirmingWithdraw,
@@ -642,7 +644,7 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
     const isRefreshingQuote = useIsFetching({ predicate: isQuoteQuery }) > 0
     const refreshQuote = () => queryClient.invalidateQueries({ predicate: isQuoteQuery })
 
-    const button = getSwapButtonState({
+    const buttonInput: SwapButtonInput = {
         isConnected,
         hasTokens: !!tokenIn && !!tokenOut,
         isSameToken: isSameTokenSwap,
@@ -669,26 +671,45 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
         impactAcked,
         symbolIn: tokenIn?.symbol ?? 'Token',
         symbolOut: tokenOut?.symbol ?? 'Token',
+    }
+    const button = getSwapButtonState({
+        ...buttonInput,
+        symbolIn: shortSymbol(buttonInput.symbolIn),
+        symbolOut: shortSymbol(buttonInput.symbolOut),
+    })
+    const buttonFullLabel = getSwapButtonState(buttonInput).label
+    // The same text twice: full symbols for the tooltip, shortened ones on screen.
+    const both = (build: (sym: (symbol: string) => string) => string) => ({
+        text: build((x) => x),
+        display: build(shortSymbol),
     })
     const showDetails = !!tokenIn && !!tokenOut && amountInBigInt > 0n && !isSameTokenSwap
-    const detailRow = (label: string, value: ReactNode, className?: string, hint?: ReactNode) => (
+    const detailRow = (
+        label: string,
+        value: ReactNode | { text: string; display: string },
+        className?: string,
+        hint?: ReactNode
+    ) => (
         <div className="flex items-center justify-between gap-2">
             <span className="flex shrink-0 items-center gap-1 text-muted-foreground">
                 {label}
                 {hint && <InfoHint content={hint} />}
             </span>
-            <span
-                title={typeof value === 'string' ? value : undefined}
-                className={cn('min-w-0 truncate text-right font-medium', className)}
-            >
-                {value}
-            </span>
+            {typeof value === 'string' ||
+            (typeof value === 'object' && value !== null && 'display' in value) ? (
+                <TruncatedText
+                    {...(typeof value === 'string' ? { text: value } : value)}
+                    className={cn('min-w-0 text-right font-medium', className)}
+                />
+            ) : (
+                <span className={cn('min-w-0 truncate text-right font-medium', className)}>
+                    {value}
+                </span>
+            )}
         </div>
     )
     const sym = (symbol: string) => (
-        <span className="max-w-[6rem] truncate" title={symbol}>
-            {symbol}
-        </span>
+        <TruncatedText text={symbol} display={shortSymbol(symbol)} className="max-w-[6rem]" />
     )
     const detailsSection =
         showDetails && !isQuotePending ? (
@@ -698,9 +719,11 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
                         <CardContent className="space-y-1 p-3 text-xs">
                             {detailRow(
                                 'Operation',
-                                wrapOperation === 'wrap'
-                                    ? `Wrap ${tokenOut!.symbol}`
-                                    : `Unwrap ${tokenIn!.symbol}`
+                                both((sym) =>
+                                    wrapOperation === 'wrap'
+                                        ? `Wrap ${sym(tokenOut!.symbol)}`
+                                        : `Unwrap ${sym(tokenIn!.symbol)}`
+                                )
                             )}
                             {detailRow('Rate', '1:1')}
                             {detailRow(
@@ -724,17 +747,22 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
                                     onClick={() => setIsRateFlipped(!isRateFlipped)}
                                     title="Click to flip rate"
                                 >
-                                    <span className="truncate">
-                                        {!isRateFlipped
-                                            ? `1 ${tokenIn!.symbol} = ${formatRate(amountInBigInt, tokenIn!.decimals, amountOutRaw, tokenOut!.decimals)} ${tokenOut!.symbol}`
-                                            : `1 ${tokenOut!.symbol} = ${formatRate(amountOutRaw, tokenOut!.decimals, amountInBigInt, tokenIn!.decimals)} ${tokenIn!.symbol}`}
-                                    </span>
+                                    <TruncatedText
+                                        {...both((sym) =>
+                                            !isRateFlipped
+                                                ? `1 ${sym(tokenIn!.symbol)} = ${formatRate(amountInBigInt, tokenIn!.decimals, amountOutRaw, tokenOut!.decimals)} ${sym(tokenOut!.symbol)}`
+                                                : `1 ${sym(tokenOut!.symbol)} = ${formatRate(amountOutRaw, tokenOut!.decimals, amountInBigInt, tokenIn!.decimals)} ${sym(tokenIn!.symbol)}`
+                                        )}
+                                    />
                                     <ArrowRightLeft className="h-3 w-3 shrink-0 text-muted-foreground" />
                                 </button>
                             </div>
                             {detailRow(
                                 'Min. Received',
-                                `${formatDisplayAmount(amountOutMinimum, tokenOut!.decimals)} ${tokenOut!.symbol}`,
+                                both(
+                                    (sym) =>
+                                        `${formatDisplayAmount(amountOutMinimum, tokenOut!.decimals)} ${sym(tokenOut!.symbol)}`
+                                ),
                                 undefined,
                                 HINTS.minReceived
                             )}
@@ -859,8 +887,8 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
                 {!isWrapUnwrap && !useAggPath && !effectiveQuote && (
                     <Card className="bg-muted/50 p-1">
                         <CardContent className="p-3 text-center text-xs text-muted-foreground [overflow-wrap:anywhere]">
-                            No route found for {tokenIn!.symbol} → {tokenOut!.symbol}. Try a
-                            different amount or token pair.
+                            No route found for {sym(tokenIn!.symbol)} → {sym(tokenOut!.symbol)}. Try
+                            a different amount or token pair.
                         </CardContent>
                     </Card>
                 )}
@@ -1094,9 +1122,11 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
                             }
                         }}
                     >
-                        <span className="min-w-0 truncate" title={button.label}>
-                            {button.label}
-                        </span>
+                        <TruncatedText
+                            text={buttonFullLabel}
+                            display={button.label}
+                            className="min-w-0"
+                        />
                     </Button>
                 </div>
                 <ConnectModal open={isConnectModalOpen} onOpenChange={setIsConnectModalOpen} />

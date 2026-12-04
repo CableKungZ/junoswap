@@ -201,3 +201,34 @@ describe('getRecipientIssue', () => {
         expect(getRecipientIssue(token, undefined, token)).toBe('token-contract')
     })
 })
+
+describe('shortSymbol', () => {
+    it('keeps short symbols and clips long ones with an ellipsis', async () => {
+        const { shortSymbol } = await import('@/lib/tokens')
+        expect(shortSymbol('KUSDT')).toBe('KUSDT')
+        expect(shortSymbol('KANKANUAYKHONGRUAY')).toBe('KANKANUAY…')
+        expect(shortSymbol('KANKANUAYKHONGRUAY')).toHaveLength(10)
+    })
+
+    it('never splits an emoji', async () => {
+        const { shortSymbol } = await import('@/lib/tokens')
+        expect(shortSymbol('🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀', 4)).toBe('🚀🚀🚀…')
+    })
+})
+
+describe('v3TokenUsdPrice', () => {
+    it("values the token at today's native price, not the USD frozen at its last swap", async () => {
+        const { v3TokenUsdPrice } = await import('@/lib/tokens')
+        // KKKRKTT: last swap when KUB was ~$0.835; KUB is $0.468 now
+        expect(
+            v3TokenUsdPrice('2.1132795831038592e-8', '1.7648721176464596e-8', 0.468)
+        ).toBeCloseTo(9.89e-9, 10)
+    })
+
+    it('falls back to the stored USD price when the native side is missing', async () => {
+        const { v3TokenUsdPrice } = await import('@/lib/tokens')
+        expect(v3TokenUsdPrice(null, '0.5', 0.468)).toBe(0.5)
+        expect(v3TokenUsdPrice('1e-8', '0.5', null)).toBe(0.5)
+        expect(v3TokenUsdPrice(null, null, 0.468)).toBeNull()
+    })
+})

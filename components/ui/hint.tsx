@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { Info } from 'lucide-react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
@@ -48,5 +48,36 @@ export function InfoHint({ content, side, className }: Omit<HintProps, 'children
                 <Info className="h-3 w-3" />
             </button>
         </Hint>
+    )
+}
+
+interface TruncatedTextProps {
+    /** The full text, shown in the tooltip. */
+    text: string
+    /** What is rendered, when it is a shortened form of `text` (e.g. shortSymbol). */
+    display?: string
+    className?: string
+}
+
+/**
+ * Text that truncates, with the full text in the app tooltip — only when something was
+ * actually cut (shortened on purpose, or clipped by CSS), so short labels get no tooltip.
+ */
+export function TruncatedText({ text, display = text, className }: TruncatedTextProps) {
+    const ref = useRef<HTMLSpanElement>(null)
+    const [open, setOpen] = useState(false)
+    const isCut = () =>
+        display !== text || (!!ref.current && ref.current.scrollWidth > ref.current.clientWidth)
+    return (
+        <Tooltip open={open} onOpenChange={(next) => setOpen(next && isCut())}>
+            <TooltipTrigger asChild onClick={() => setOpen((o) => !o && isCut())}>
+                <span ref={ref} className={cn('truncate', className)}>
+                    {display}
+                </span>
+            </TooltipTrigger>
+            <TooltipContent className="max-w-64 break-all text-left font-normal leading-relaxed">
+                {text}
+            </TooltipContent>
+        </Tooltip>
     )
 }
