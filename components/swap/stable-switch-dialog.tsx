@@ -42,7 +42,8 @@ export function StableSwitchDialog({
     const gain = currentOut
         ? gainPct(currentOut, current.decimals, offer.amountOut, offer.token.decimals)
         : null
-    const bigGap = gain !== null && Math.abs(gain) > STABLE_PEG_DOUBT_PCT
+    // Only a big *gain* needs explaining; a worse offer already says how much less it pays.
+    const bigGap = gain !== null && gain > STABLE_PEG_DOUBT_PCT
     // A big gap with a high-impact current route is the pool being thin at this size, not a depeg.
     const thinPool = bigGap && (currentImpact ?? 0) >= PRICE_IMPACT_WARN
     const pegDoubt = bigGap && !thinPool
