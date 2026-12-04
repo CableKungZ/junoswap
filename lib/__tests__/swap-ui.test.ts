@@ -162,3 +162,31 @@ describe('routeLpFeePercent', () => {
         expect(routeLpFeePercent('v3', 2, [3000], undefined)).toBeUndefined()
     })
 })
+
+describe('suggestions', () => {
+    it('names the selected DEX when it has no route but another does', () => {
+        expect(state({ hasQuote: false, noRouteDex: 'Kublerx' }).label).toBe('No Route on Kublerx')
+    })
+
+    it('compares outputs across different decimals', async () => {
+        const { gainPct } = await import('@/lib/swap-ui')
+        // 1.000000 (6 dp) vs 1.005 (18 dp) = +0.5%
+        expect(gainPct(1_000_000n, 6, 1_005_000_000_000_000_000n, 18)).toBeCloseTo(0.5, 6)
+    })
+
+    it('suggests the best stable only past the threshold, and doubts a large gain', async () => {
+        const { pickBetterStable } = await import('@/lib/swap-ui')
+        const alts = [
+            { id: 'usdt', amountOut: 1_002_000n, decimals: 6 }, // +0.2%: below the bar
+            { id: 'usdce', amountOut: 1_007_000n, decimals: 6 }, // +0.7%
+        ]
+        expect(pickBetterStable(1_000_000n, 6, alts)).toMatchObject({
+            alt: { id: 'usdce' },
+            pegDoubt: false,
+        })
+        expect(pickBetterStable(1_000_000n, 6, [alts[0]!])).toBeNull()
+        expect(
+            pickBetterStable(1_000_000n, 6, [{ id: 'x', amountOut: 1_050_000n, decimals: 6 }])
+        ).toMatchObject({ pegDoubt: true })
+    })
+})

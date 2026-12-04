@@ -18,6 +18,7 @@ import { useDebounce } from '@/hooks/useDebounce'
 import { useSwapExecution } from '@/hooks/useSwapExecution'
 import { useAggRouterSwapExecution } from '@/hooks/useAggRouterSwapExecution'
 import { useAggregatePlan } from '@/hooks/useAggregatePlan'
+import { useStablecoinAlternatives } from '@/hooks/useStablecoinAlternatives'
 import { useTokenApproval } from '@/hooks/useTokenApproval'
 import { useOnTxSuccess } from '@/hooks/useOnTxSuccess'
 import { txPhase } from '@/lib/tx-flow'
@@ -39,6 +40,7 @@ import {
     priceImpactLevel,
     routeLpFeePercent,
     spendableAmount,
+    pickBetterStable,
     type SwapButtonInput,
 } from '@/lib/swap-ui'
 import { DEX_REGISTRY } from '@/lib/dex-meta'
@@ -59,6 +61,7 @@ import type { RouteQuote } from '@/types/routing'
 import { InfoHint, TruncatedText } from '@/components/ui/hint'
 import { TokenSelect } from './token-select'
 import { SettingsMenu } from './settings-menu'
+import { StableSwitchDialog } from './stable-switch-dialog'
 import {
     AlertTriangle,
     ArrowDownUp,
@@ -80,6 +83,7 @@ const QUOTE_QUERY_KEYS = new Set([
     'v3-multihop-quotes',
     'v2-multihop-quotes',
     'aggregate-plan',
+    'stable-alt',
 ])
 const isQuoteQuery = (q: Query) => QUOTE_QUERY_KEYS.has(q.queryKey[0] as string)
 
@@ -138,6 +142,10 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
         setAggRouteKind,
         setAggPredictedOut,
         setKeepAmountAfterSwap,
+        setAnyStablecoin,
+        stableSwitch,
+        setStableSwitch,
+        setAutoSelectBestDex,
     } = useSwapStore()
     const dexes = useMemo(() => getDexes(chainId), [chainId])
     const dexConfig = dexes.find((dex) => dex.dexId === selectedDex)
@@ -175,7 +183,7 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
             return 0n
         }
     }, [debouncedAmountIn, tokenIn])
-    const { dexQuotes, allRoutes } = useMultiDexQuotes({
+    const { dexQuotes, allRoutes, bestQuoteDex } = useMultiDexQuotes({
         tokenIn,
         tokenOut,
         amountIn: amountInBigInt,
@@ -567,6 +575,26 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
     const amountOutRaw =
         useAggPath && aggPlan ? aggPlan.predictedNetOut : (effectiveQuote?.amountOut ?? null)
 
+    const dexLabel = (id: string) => DEX_REGISTRY[id]?.displayName ?? id
+    // Shared with the DEX card (same query keys); empty unless the output is a stablecoin.
+    const stableAlts = useStablecoinAlternatives({
+        tokenIn,
+        tokenOut,
+        amountIn: amountInBigInt,
+        enabled: !isWrapUnwrap,
+    })
+    const betterStable =
+        amountOutRaw !== null && tokenOut
+            ? pickBetterStable(
+                  amountOutRaw,
+                  tokenOut.decimals,
+                  stableAlts.map((a) => ({ ...a, decimals: a.token.decimals }))
+              )
+            : null
+    // Asked once per pair: "Keep" means keep, until the pair changes.
+    const [keptStablePair, setKeptStablePair] = useState<string | null>(null)
+    const stablePair = `${tokenIn?.address}-${tokenOut?.address}`
+
     const { priceMap } = useTokenPriceMap(chainId)
     const usdValue = (token: Token | null, amount: bigint | null): number | null => {
         if (!token || amount === null || amount <= 0n) return null
@@ -669,6 +697,10 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
         impactAcked,
         symbolIn: tokenIn?.symbol ?? 'Token',
         symbolOut: tokenOut?.symbol ?? 'Token',
+        noRouteDex:
+            !effectiveQuote && !useAggPath && bestQuoteDex && bestQuoteDex !== selectedDex
+                ? dexLabel(selectedDex)
+                : undefined,
     }
     const button = getSwapButtonState({
         ...buttonInput,
@@ -746,6 +778,21 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
     const sym = (symbol: string) => (
         <TruncatedText text={symbol} display={shortSymbol(symbol)} className="max-w-[6rem]" />
     )
+    const startSwap = () => {
+        resetApproval()
+        setFlowNeedsApproval(needsApprovalCheck)
+        setTxOpen(true)
+        if (needsApprovalCheck) {
+            if (pinnedUseAgg === null) setPinnedUseAgg(liveUseAgg)
+            approve()
+        } else if (isKubUnwrapDirect) {
+            if (!isUnwrapping && !isUnwrapSuccess) startUnwrap()
+        } else if (!isPreparing) {
+            if (pinnedUseAgg === null) setPinnedUseAgg(liveUseAgg)
+            if (skipUnwrap) resetUnwrap()
+            swap()
+        }
+    }
     const detailsSection =
         showDetails && !isQuotePending ? (
             <>
@@ -978,6 +1025,8 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
                             onDeadlineChange={setDeadlineMinutes}
                             keepAmountAfterSwap={settings.keepAmountAfterSwap}
                             onKeepAmountAfterSwapChange={setKeepAmountAfterSwap}
+                            anyStablecoin={settings.anyStablecoin}
+                            onAnyStablecoinChange={setAnyStablecoin}
                         />
                     </div>
                 </div>
@@ -1125,19 +1174,15 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
                                 setIsConnectModalOpen(true)
                                 return
                             }
-                            resetApproval()
-                            setFlowNeedsApproval(needsApprovalCheck)
-                            setTxOpen(true)
-                            if (needsApprovalCheck) {
-                                if (pinnedUseAgg === null) setPinnedUseAgg(liveUseAgg)
-                                approve()
-                            } else if (isKubUnwrapDirect) {
-                                if (!isUnwrapping && !isUnwrapSuccess) startUnwrap()
-                            } else if (!isPreparing) {
-                                if (pinnedUseAgg === null) setPinnedUseAgg(liveUseAgg)
-                                if (skipUnwrap) resetUnwrap()
-                                swap()
+                            if (betterStable && keptStablePair !== stablePair) {
+                                setStableSwitch({
+                                    token: betterStable.alt.token,
+                                    amountOut: betterStable.alt.amountOut,
+                                    dexId: null,
+                                })
+                                return
                             }
+                            startSwap()
                         }}
                     >
                         <TruncatedText
@@ -1148,6 +1193,28 @@ export function SwapCard({ tokens: tokensOverride, showChart, onToggleChart }: S
                     </Button>
                 </div>
                 <ConnectModal open={isConnectModalOpen} onOpenChange={setIsConnectModalOpen} />
+                {stableSwitch && tokenOut && (
+                    <StableSwitchDialog
+                        offer={stableSwitch}
+                        current={tokenOut}
+                        currentOut={amountOutRaw}
+                        source={stableSwitch.dexId ? dexLabel(stableSwitch.dexId) : null}
+                        onClose={() => setStableSwitch(null)}
+                        onSwitch={() => {
+                            setTokenOut(stableSwitch.token)
+                            if (stableSwitch.dexId) {
+                                setAutoSelectBestDex(false)
+                                setSelectedDex(stableSwitch.dexId)
+                            }
+                            setStableSwitch(null)
+                        }}
+                        onKeep={() => {
+                            setKeptStablePair(stablePair)
+                            setStableSwitch(null)
+                            if (!stableSwitch.dexId) startSwap()
+                        }}
+                    />
+                )}
 
                 <TxFlowDialog
                     open={txOpen}

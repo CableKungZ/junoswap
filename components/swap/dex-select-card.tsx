@@ -6,6 +6,8 @@ import { parseUnits } from 'viem'
 import { useSwapStore } from '@/store/swap-store'
 import { useMultiDexQuotes } from '@/hooks/useMultiDexQuotes'
 import { useDebounce } from '@/hooks/useDebounce'
+import { useStablecoinAlternatives } from '@/hooks/useStablecoinAlternatives'
+import { gainPct } from '@/lib/swap-ui'
 import { getDexes } from '@coshi190/juno-moneta-sdk'
 import { DEX_REGISTRY } from '@/lib/dex-meta'
 import { percentDiff } from '@/lib/routing-config'
@@ -31,6 +33,7 @@ export function DexSelectCard() {
         settings,
         aggRouteKind,
         aggPredictedOut,
+        setStableSwitch,
     } = useSwapStore()
     const chainId = useChainId()
     const supportedDexs = getDexes(chainId).map((dex) => dex.dexId)
@@ -51,6 +54,28 @@ export function DexSelectCard() {
         amountIn: amountInBigInt,
         enabled: !!tokenIn && !!tokenOut && amountInBigInt > 0n,
     })
+    const stableAlts = useStablecoinAlternatives({
+        tokenIn,
+        tokenOut,
+        amountIn: amountInBigInt,
+        enabled: !!tokenOut,
+    })
+    // With "Any stablecoin" on, a DEX with no route to the selected stable shows its best
+    // output in another one instead; picking it asks before switching the token.
+    const altFor = (dexId: string) => {
+        if (!settings.anyStablecoin) return null
+        let best: { token: (typeof stableAlts)[number]['token']; amountOut: bigint } | null = null
+        for (const a of stableAlts) {
+            const out = a.byDex[dexId]
+            if (
+                out &&
+                (!best || gainPct(best.amountOut, best.token.decimals, out, a.token.decimals) > 0)
+            ) {
+                best = { token: a.token, amountOut: out }
+            }
+        }
+        return best
+    }
     const aggActive = aggRouteKind !== null && aggPredictedOut !== null
     useEffect(() => {
         if (settings?.autoSelectBestDex && bestQuoteDex && bestQuoteDex !== selectedDex) {
@@ -72,7 +97,18 @@ export function DexSelectCard() {
             return <span className="animate-pulse text-xs text-muted-foreground/50">···</span>
         }
         if (quoteData.isError || !quoteData.quote || !tokenOut) {
-            return <span className="text-xs text-muted-foreground/50">No quote</span>
+            const alt = altFor(dexId)
+            if (!alt) return <span className="text-xs text-muted-foreground/50">No quote</span>
+            return (
+                <span className="flex items-center justify-end gap-1 text-xs tabular-nums text-foreground/80">
+                    <span className="truncate">
+                        {formatDisplayAmount(alt.amountOut, alt.token.decimals)}
+                    </span>
+                    <span className="shrink-0 rounded bg-amber-500/15 px-1 text-[11px] font-medium text-amber-600 dark:text-amber-400">
+                        {shortSymbol(alt.token.symbol)}
+                    </span>
+                </span>
+            )
         }
         return (
             <span className="block truncate text-right text-xs tabular-nums text-foreground/80">
@@ -146,6 +182,11 @@ export function DexSelectCard() {
                                 key={dex.id}
                                 type="button"
                                 onClick={() => {
+                                    const alt = dexQuotes[dex.id]?.quote ? null : altFor(dex.id)
+                                    if (alt) {
+                                        setStableSwitch({ ...alt, dexId: dex.id })
+                                        return
+                                    }
                                     setAutoSelectBestDex(false)
                                     setSelectedDex(dex.id)
                                 }}

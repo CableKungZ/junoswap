@@ -19,6 +19,8 @@ interface SettingsMenuProps {
     defaultSlippage?: number
     keepAmountAfterSwap?: boolean
     onKeepAmountAfterSwapChange?: (enabled: boolean) => void
+    anyStablecoin?: boolean
+    onAnyStablecoinChange?: (enabled: boolean) => void
 }
 
 function isValidSlippage(value: string): boolean {
@@ -39,6 +41,8 @@ export function SettingsMenu({
     defaultSlippage,
     keepAmountAfterSwap,
     onKeepAmountAfterSwapChange,
+    anyStablecoin,
+    onAnyStablecoinChange,
 }: SettingsMenuProps) {
     const showSlippageChip = defaultSlippage !== undefined && slippage !== defaultSlippage
     const showDeadline = deadlineMinutes != null && onDeadlineChange != null
@@ -189,6 +193,19 @@ export function SettingsMenu({
                             checked={keepAmountAfterSwap}
                             onCheckedChange={onKeepAmountAfterSwapChange}
                         />
+                    </label>
+                )}
+                {anyStablecoin != null && onAnyStablecoinChange && (
+                    <label className="flex cursor-pointer items-center justify-between gap-3">
+                        <span className="space-y-0.5">
+                            <span className="block text-xs text-muted-foreground">
+                                Any stablecoin
+                            </span>
+                            <span className="block text-[11px] leading-4 text-muted-foreground/70">
+                                List routes that pay out in another stablecoin
+                            </span>
+                        </span>
+                        <Switch checked={anyStablecoin} onCheckedChange={onAnyStablecoinChange} />
                     </label>
                 )}
             </PopoverContent>

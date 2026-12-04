@@ -119,6 +119,8 @@ export interface SwapButtonInput {
     impactAcked: boolean
     symbolIn: string
     symbolOut: string
+    /** The selected DEX, when it has no route but another DEX does. */
+    noRouteDex?: string
 }
 
 export interface SwapButtonState {
@@ -168,10 +170,47 @@ export function getSwapButtonState(s: SwapButtonInput): SwapButtonState {
             disabled: false,
         }
     }
-    if (!s.hasQuote) return off('No Route Found')
+    if (!s.hasQuote) return off(s.noRouteDex ? `No Route on ${s.noRouteDex}` : 'No Route Found')
     if (s.impact === 'block' && !s.impactAcked) return off('Price Impact Too High')
     const danger = s.impact === 'block'
     if (s.needsApproval) return { label: `Approve ${s.symbolIn}`, disabled: false, danger }
     if (s.isPreparing) return off('Simulating...')
     return { label: danger ? 'Swap Anyway' : 'Swap', disabled: false, danger }
+}
+
+/** Smallest gain worth suggesting a different stablecoin (a different token, so a higher bar). */
+export const MIN_STABLE_SUGGEST_PCT = 0.3
+/** Past this, "more stablecoin" more likely means one is off its peg than a better price. */
+export const STABLE_PEG_DOUBT_PCT = 3
+
+/** How much more (%) `candidate` pays than `current`, compared after decimals are normalised. */
+export function gainPct(
+    current: bigint,
+    currentDecimals: number,
+    candidate: bigint,
+    candidateDecimals: number
+): number {
+    const scale = (v: bigint, d: number) =>
+        d <= 18 ? v * 10n ** BigInt(18 - d) : v / 10n ** BigInt(d - 18)
+    const a = scale(current, currentDecimals)
+    if (a === 0n) return Infinity
+    return Number(((scale(candidate, candidateDecimals) - a) * 1_000_000n) / a) / 10_000
+}
+
+/**
+ * The stablecoin worth suggesting instead of the current one, if any: the highest output that
+ * beats it by MIN_STABLE_SUGGEST_PCT, valuing every stable at $1. pegDoubt flags a gain big
+ * enough that the $1 assumption is the likelier explanation.
+ */
+export function pickBetterStable<T extends { amountOut: bigint; decimals: number }>(
+    current: bigint,
+    currentDecimals: number,
+    alternatives: readonly T[]
+): { alt: T; gain: number; pegDoubt: boolean } | null {
+    let best: { alt: T; gain: number } | null = null
+    for (const alt of alternatives) {
+        const gain = gainPct(current, currentDecimals, alt.amountOut, alt.decimals)
+        if (gain >= MIN_STABLE_SUGGEST_PCT && (!best || gain > best.gain)) best = { alt, gain }
+    }
+    return best && { ...best, pegDoubt: best.gain > STABLE_PEG_DOUBT_PCT }
 }
