@@ -9,6 +9,7 @@ import type { Token } from '@/types/token'
 import type { DEXType } from '@/lib/dex-meta'
 import type { QuoteResult } from '@/types/swap'
 import { isSameToken, getWrapOperation, wrapQuoteResult } from '@/lib/tokens'
+import { QUOTE_REFRESH_MS } from '@/lib/routing-config'
 
 interface UseUniV2QuoteParams {
     tokenIn: Token | null
@@ -66,18 +67,11 @@ export function useUniV2Quote({
         !wrapOperation
 
     const quoteQuery = useQuery({
-        queryKey: [
-            'v2-quotes',
-            chainId,
-            dexId ?? 'all',
-            tokenInAddress,
-            tokenOutAddress,
-            amountIn.toString(),
-        ],
+        // Always all DEXes: requestedDexIds filters client-side, so callers share one request.
+        queryKey: ['v2-quotes', chainId, tokenInAddress, tokenOutAddress, amountIn.toString()],
         queryFn: () =>
             getV2Quotes(client!, {
                 chainId,
-                dexId,
                 tokenIn: tokenInAddress,
                 tokenOut: tokenOutAddress,
                 amountIn,
@@ -87,6 +81,7 @@ export function useUniV2Quote({
             }),
         enabled: isReadyForQuote,
         staleTime: 0,
+        refetchInterval: QUOTE_REFRESH_MS,
     })
 
     const quotes: Record<DEXType, DexQuoteResult> = useMemo(() => {

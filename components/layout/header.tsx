@@ -151,7 +151,7 @@ export function Header() {
                             </span>
                         </Link>
 
-                        <NavigationMenu className="hidden md:flex">
+                        <NavigationMenu className="hidden xl:flex">
                             <NavigationMenuList className="!justify-start gap-1">
                                 {navLinks.map((link) => {
                                     const isActive = pathname === link.href
@@ -212,7 +212,7 @@ export function Header() {
                 </div>
             </header>
 
-            <nav className="fixed inset-x-0 bottom-0 z-50 grid grid-cols-5 border-t border-border/60 bg-background/95 pt-[min(2vw,8px)] pb-[env(safe-area-inset-bottom)] backdrop-blur supports-[backdrop-filter]:bg-background/80 md:hidden">
+            <nav className="fixed inset-x-0 bottom-0 z-50 grid grid-cols-5 border-t border-border/60 bg-background/95 pt-[min(2vw,8px)] pb-[env(safe-area-inset-bottom)] backdrop-blur supports-[backdrop-filter]:bg-background/80 xl:hidden">
                 {primaryNav.map((link) => {
                     const isActive = pathname === link.href
                     const Icon = link.icon

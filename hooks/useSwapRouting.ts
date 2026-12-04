@@ -73,6 +73,7 @@ export function useSwapRouting({
                 quote: v3Direct.quote,
                 dexId: v3Direct.primaryDexId,
                 protocolType: 'v3',
+                priceImpact: v3Direct.priceImpact,
             })
         }
         if (v2PrimaryQuote?.quote && v2DirectResult.primaryDexId) {
@@ -85,6 +86,7 @@ export function useSwapRouting({
                 quote: v2PrimaryQuote.quote,
                 dexId: v2DirectResult.primaryDexId,
                 protocolType: 'v2',
+                priceImpact: v2PrimaryQuote.priceImpact,
             })
         }
         return routes

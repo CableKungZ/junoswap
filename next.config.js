@@ -1,15 +1,15 @@
+import { readFileSync } from 'node:fs'
+
+const imageHosts = JSON.parse(
+    readFileSync(new URL('./lib/image-hosts.json', import.meta.url), 'utf8')
+)
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
     reactStrictMode: true,
     images: {
-        remotePatterns: [
-            { protocol: 'https', hostname: 'cmswap.mypinata.cloud' },
-            { protocol: 'https', hostname: 'gateway.pinata.cloud' },
-            { protocol: 'https', hostname: 'coin-images.coingecko.com' },
-            { protocol: 'https', hostname: 'raw.githubusercontent.com' },
-            { protocol: 'https', hostname: 'dd.dexscreener.com' },
-            { protocol: 'https', hostname: '*.r2.dev' }, // Durianfun token logos (Cloudflare R2)
-        ],
+        // Shared with lib/logo.ts, which renders any other host unoptimized instead of crashing.
+        remotePatterns: imageHosts.map((hostname) => ({ protocol: 'https', hostname })),
         minimumCacheTTL: 2592000,
         dangerouslyAllowSVG: true,
         contentSecurityPolicy: "default-src 'self'; script-src 'none'; sandbox;",
@@ -29,6 +29,19 @@ const nextConfig = {
             type: 'asset/source',
         })
         return config
+    },
+    async headers() {
+        return [
+            {
+                source: '/:path*',
+                headers: [
+                    { key: 'X-Frame-Options', value: 'DENY' },
+                    { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
+                    { key: 'X-Content-Type-Options', value: 'nosniff' },
+                    { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+                ],
+            },
+        ]
     },
     experimental: {
         serverActions: {

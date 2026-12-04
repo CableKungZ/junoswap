@@ -4,6 +4,7 @@ import { useState } from 'react'
 import Image from 'next/image'
 import { cn } from '@/lib/utils'
 import { tokenHue } from '@/lib/token-color'
+import { toImageSrc } from '@/lib/logo'
 
 type TokenIconSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl' | '2xl'
 
@@ -64,7 +65,8 @@ function TokenIconInner({
         text,
         'bg-[hsl(var(--token-hue)_70%_50%/0.15)] text-[hsl(var(--token-hue)_75%_38%)] dark:text-[hsl(var(--token-hue)_70%_68%)] font-semibold'
     )
-    if (!src || errored) {
+    const image = toImageSrc(src)
+    if (!image || errored) {
         return (
             <span
                 style={{ '--token-hue': String(tokenHue(symbol)) } as React.CSSProperties}
@@ -86,7 +88,8 @@ function TokenIconInner({
             className={cn(container, shape, 'relative block shrink-0 overflow-hidden', className)}
         >
             <Image
-                src={src}
+                src={image.src}
+                unoptimized={image.unoptimized}
                 alt={symbol ?? 'Token'}
                 fill
                 sizes={sizes}

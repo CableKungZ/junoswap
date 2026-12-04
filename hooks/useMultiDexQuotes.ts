@@ -44,107 +44,49 @@ export function useMultiDexQuotes({
         enabled,
         preferMultiHop: true,
     })
-    const v3Dexs = getDexes(chainId, 'v3').map((dex) => dex.dexId)
-    const v2Dexs = getDexes(chainId, 'v2').map((dex) => dex.dexId)
-    const v3Result = useUniV3Quote({
-        tokenIn,
-        tokenOut,
-        amountIn,
-        enabled,
-        dexId: v3Dexs[0],
-    })
-    const v3Result2 = useUniV3Quote({
-        tokenIn,
-        tokenOut,
-        amountIn,
-        enabled: enabled && v3Dexs.length > 1,
-        dexId: v3Dexs[1],
-    })
-    const v2Result = useUniV2Quote({
-        tokenIn,
-        tokenOut,
-        amountIn,
-        enabled,
-        dexId: v2Dexs.length > 0 ? v2Dexs : undefined,
-    })
+    const v3Dexs = useMemo(() => getDexes(chainId, 'v3').map((dex) => dex.dexId), [chainId])
+    const v2Dexs = useMemo(() => getDexes(chainId, 'v2').map((dex) => dex.dexId), [chainId])
+    // Same query keys as the direct quotes inside useSwapRouting, so these are cache hits.
+    const v3Result = useUniV3Quote({ tokenIn, tokenOut, amountIn, enabled })
+    const v2Result = useUniV2Quote({ tokenIn, tokenOut, amountIn, enabled })
     const quotes: Record<DEXType, DexQuote> = useMemo(() => {
         const results: Record<DEXType, DexQuote> = {}
+        const isWrap = !!v3Result.quote && Object.keys(v3Result.quotesByDex).length === 0
         for (const dexId of v3Dexs) {
+            const q = v3Result.quotesByDex[dexId]
+            const settled = !v3Result.isLoading && (!!v3Result.quote || v3Result.isError)
             results[dexId] = {
                 dexId,
-                quote: null,
-                isLoading: false,
-                isError: false,
-                error: null,
-                protocolType: 'v3',
-            }
-        }
-        for (const dexId of v2Dexs) {
-            results[dexId] = {
-                dexId,
-                quote: null,
-                isLoading: false,
-                isError: false,
-                error: null,
-                protocolType: 'v2',
-            }
-        }
-        if (v3Result.primaryDexId && results[v3Result.primaryDexId]) {
-            results[v3Result.primaryDexId] = {
-                dexId: v3Result.primaryDexId,
-                quote: v3Result.quote,
+                quote: isWrap ? v3Result.quote : (q?.quote ?? null),
                 isLoading: v3Result.isLoading,
-                isError: v3Result.isError,
-                error: v3Result.error,
+                isError: !isWrap && settled && !q?.quote,
+                error: q?.error ?? (settled && !q?.quote ? v3Result.error : null),
                 protocolType: 'v3',
-                fee: v3Result.fee ?? undefined,
-                priceImpact: v3Result.priceImpact,
-            }
-        }
-        if (v3Dexs.length > 1 && v3Result2.primaryDexId && results[v3Result2.primaryDexId]) {
-            results[v3Result2.primaryDexId] = {
-                dexId: v3Result2.primaryDexId,
-                quote: v3Result2.quote,
-                isLoading: v3Result2.isLoading,
-                isError: v3Result2.isError,
-                error: v3Result2.error,
-                protocolType: 'v3',
-                fee: v3Result2.fee ?? undefined,
-                priceImpact: v3Result2.priceImpact,
+                fee: q?.fee ?? undefined,
+                priceImpact: q?.priceImpact,
             }
         }
         for (const dexId of v2Dexs) {
-            const v2Quote = v2Result.quotes[dexId]
-            if (v2Quote) {
-                results[dexId] = {
-                    dexId,
-                    quote: v2Quote.quote,
-                    isLoading: v2Quote.isLoading,
-                    isError: v2Quote.isError,
-                    error: v2Quote.error,
-                    protocolType: 'v2',
-                    priceImpact: v2Quote.priceImpact,
-                }
+            const q = v2Result.quotes[dexId]
+            results[dexId] = {
+                dexId,
+                quote: q?.quote ?? null,
+                isLoading: q?.isLoading ?? false,
+                isError: q?.isError ?? false,
+                error: q?.error ?? null,
+                protocolType: 'v2',
+                priceImpact: q?.priceImpact,
             }
         }
         return results
     }, [
         v3Dexs,
         v2Dexs,
-        v3Result.primaryDexId,
+        v3Result.quotesByDex,
         v3Result.quote,
         v3Result.isLoading,
         v3Result.isError,
         v3Result.error,
-        v3Result.fee,
-        v3Result.priceImpact,
-        v3Result2.primaryDexId,
-        v3Result2.quote,
-        v3Result2.isLoading,
-        v3Result2.isError,
-        v3Result2.error,
-        v3Result2.fee,
-        v3Result2.priceImpact,
         v2Result.quotes,
     ])
     const quotesWithMultiHop = useMemo(() => {
@@ -161,6 +103,7 @@ export function useMultiDexQuotes({
                         isError: false,
                         error: null,
                         protocolType: routing.bestRoute.protocolType as 'v2' | 'v3',
+                        priceImpact: routing.bestRoute.priceImpact,
                     }
                 }
             }

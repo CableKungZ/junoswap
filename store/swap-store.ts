@@ -3,6 +3,13 @@ import type { Token } from '@/types/token'
 import { devtools, persist } from 'zustand/middleware'
 import type { DEXType } from '@/lib/dex-meta'
 import type { SwapSettings, SwapState, QuoteResult, DexQuote } from '@/types/swap'
+
+export interface StableSwitch {
+    token: Token
+    amountOut: bigint
+    /** The DEX the offer came from, when picked in the DEX list; null for the best overall. */
+    dexId: string | null
+}
 interface SwapStore extends SwapState {
     settings: SwapSettings
     selectedDex: DEXType
@@ -25,6 +32,11 @@ interface SwapStore extends SwapState {
     setDeadlineMinutes: (minutes: number) => void
     setExpertMode: (enabled: boolean) => void
     setAutoSelectBestDex: (enabled: boolean) => void
+    setKeepAmountAfterSwap: (enabled: boolean) => void
+    setAnyStablecoin: (enabled: boolean) => void
+    /** A route paying out in another stablecoin, waiting for the user to accept or keep theirs. */
+    stableSwitch: StableSwitch | null
+    setStableSwitch: (offer: StableSwitch | null) => void
     setIsUpdatingFromUrl: (updating: boolean) => void
     setDexQuotes: (quotes: Record<DEXType, DexQuote>) => void
     setBestQuoteDex: (dexId: DEXType | null) => void
@@ -35,12 +47,16 @@ interface SwapStore extends SwapState {
     reset: () => void
 }
 
+export const DEFAULT_SLIPPAGE = 0.5
+
 const defaultSettings: SwapSettings = {
-    slippage: 0.5,
+    slippage: DEFAULT_SLIPPAGE,
     slippagePreset: '0.5',
     deadlineMinutes: 20,
     expertMode: false,
     autoSelectBestDex: true,
+    keepAmountAfterSwap: false,
+    anyStablecoin: false,
 }
 
 const initialState: SwapState = {
@@ -127,12 +143,31 @@ export const useSwapStore = create<SwapStore>()(
                         },
                     })),
 
+                setKeepAmountAfterSwap: (enabled) =>
+                    set((state) => ({
+                        settings: {
+                            ...state.settings,
+                            keepAmountAfterSwap: enabled,
+                        },
+                    })),
+
+                setAnyStablecoin: (enabled) =>
+                    set((state) => ({
+                        settings: {
+                            ...state.settings,
+                            anyStablecoin: enabled,
+                        },
+                    })),
+
+                stableSwitch: null,
+                setStableSwitch: (offer) => set({ stableSwitch: offer }),
+
+                // The typed amount stays put: amountOut is never written, so trading the two
+                // used to blank the input on every flip.
                 swapTokens: () =>
                     set((state) => ({
                         tokenIn: state.tokenOut,
                         tokenOut: state.tokenIn,
-                        amountIn: state.amountOut,
-                        amountOut: state.amountIn,
                         quote: null,
                     })),
 
