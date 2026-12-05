@@ -162,7 +162,7 @@ function PoolRow({
                     className="shrink-0"
                 />
                 <div className="min-w-0 flex-1">
-                    <div className="truncate font-medium">
+                    <div className="break-words font-medium sm:truncate">
                         {d0.symbol} / {d1.symbol}
                     </div>
                     <div className="mt-0.5 flex flex-wrap gap-x-2 text-xs tabular-nums text-muted-foreground">
@@ -477,7 +477,7 @@ function PoolsListContent({
     const header = (
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <h2 className="text-lg font-semibold sm:text-xl">Liquidity Pools</h2>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 min-[360px]:flex-nowrap">
                 <div className="relative w-full sm:max-w-xs">
                     <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                     <Input
@@ -489,6 +489,7 @@ function PoolsListContent({
                 </div>
                 <Button
                     variant="outline"
+                    className="w-full min-[360px]:w-auto"
                     onClick={() => {
                         if (!isConnected) {
                             setIsConnectModalOpen(true)
@@ -507,7 +508,7 @@ function PoolsListContent({
         return (
             <div className="space-y-4">
                 {header}
-                <Card className="divide-y divide-border md:hidden">
+                <Card className="divide-y divide-border lg:hidden">
                     {[1, 2, 3].map((i) => (
                         <div key={i} className="flex items-center gap-3 p-3">
                             <div className="flex -space-x-2">
@@ -521,7 +522,7 @@ function PoolsListContent({
                         </div>
                     ))}
                 </Card>
-                <Card className="hidden md:block">
+                <Card className="hidden lg:block">
                     <Table>
                         <TableHeader>
                             <TableRow>
@@ -556,7 +557,7 @@ function PoolsListContent({
         <div className="space-y-4">
             {header}
             <PoolHighlights pools={pools} tvlOf={tvlOf} aprOf={aprOf} onSelect={onAddLiquidity} />
-            <div className="space-y-2 md:hidden">
+            <div className="space-y-2 lg:hidden">
                 <div className="flex justify-end">
                     <FarmSelectMenu
                         value={sortKey}
@@ -596,7 +597,7 @@ function PoolsListContent({
                     )}
                 </Card>
             </div>
-            <Card className="hidden md:block">
+            <Card className="hidden lg:block">
                 <Table>
                     <TableHeader>
                         <TableRow>

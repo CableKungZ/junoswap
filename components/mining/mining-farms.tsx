@@ -268,7 +268,9 @@ export function MiningFarms({
     const createButton = (
         <Button variant="outline" aria-label="Create Program" onClick={withWallet(onCreate)}>
             <Plus />
-            Create<span className="hidden sm:inline"> Program</span>
+            <span>
+                Create<span className="hidden sm:inline"> Program</span>
+            </span>
         </Button>
     )
 

@@ -132,14 +132,14 @@ function EarnContent() {
                             isAssetPage && 'hidden'
                         )}
                     >
-                        <TabsList className="w-full justify-start gap-2.5 overflow-x-auto sm:gap-4 [scrollbar-width:none]">
+                        <TabsList className="w-full justify-start gap-1.5 overflow-x-auto min-[360px]:gap-2.5 sm:gap-4 [scrollbar-width:none]">
                             {TABS.map((t) => (
                                 <TabsTrigger
                                     key={t.value}
                                     value={t.value}
                                     data-guide={`earn-tab-${t.value}`}
                                     className={cn(
-                                        'shrink-0 whitespace-nowrap rounded-none border-b-2 border-transparent px-0 pb-3 text-[13px] sm:px-1 sm:text-base data-[state=active]:border-primary',
+                                        'shrink-0 whitespace-nowrap rounded-none border-b-2 border-transparent px-0 pb-3 text-[11px] min-[360px]:text-[13px] sm:px-1 sm:text-base data-[state=active]:border-primary',
                                         t.value === 'my-programs' && 'sm:ml-auto'
                                     )}
                                 >
@@ -170,7 +170,7 @@ function EarnContent() {
                             href="/learn/staking"
                             title="How the earn programs differ"
                             aria-label="How the earn programs differ"
-                            className="mb-2 shrink-0 rounded-full p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                            className="relative mb-2 shrink-0 rounded-full p-1.5 after:absolute after:-inset-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                         >
                             <Info className="h-4 w-4" />
                         </Link>
